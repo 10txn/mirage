@@ -1,6 +1,6 @@
 import { emptyConfig, mergeConfigs } from './config.js';
 import { FakeFactory } from './fakes.js';
-import { COMMON_WORDS, DEFAULT_ALLOW, detectEntities, escapeRe } from './nlp.js';
+import { COMMON_WORDS, DEFAULT_ALLOW, detectEntities, escapeRe, TITLES } from './nlp.js';
 import { detectPatterns } from './patterns.js';
 import type { Detection, EntityType, MirageConfig, Replacement, ReplaceResult, VaultEntry } from './types.js';
 import { CASE_SENSITIVE_TYPES, Vault } from './vault.js';
@@ -178,9 +178,18 @@ export class Mirage {
     } finally {
       this.currentText = '';
     }
-    const rules = this.vault.entries
+    const rules: Rule[] = this.vault.entries
       .filter((e) => e.direction === 'both')
       .map((e) => ({ from: e.original, to: e.fake, entry: e, caseSensitive: e.caseSensitive }));
+    // A restore-only name ("Brown") is still a name straight after a title ("Mr Brown").
+    for (const e of this.vault.entries) {
+      if (e.type !== 'PERSON' || e.direction !== 'restore') continue;
+      for (const title of TITLES) {
+        for (const t of [title, `${title}.`]) {
+          rules.push({ from: `${t} ${e.original}`, to: `${t} ${e.fake}`, entry: e, caseSensitive: e.caseSensitive });
+        }
+      }
+    }
     return this.toResult(replaceAllOnce(text, rules));
   }
 

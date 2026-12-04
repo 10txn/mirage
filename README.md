@@ -161,6 +161,7 @@ Handy for wrapping any LLM API call so personal data never leaves your app.
 mirage **reduces** what you share. It does **not guarantee** that nothing personal gets through.
 
 - Name detection is heuristic. Unusual names, nicknames and indirect clues ("my sister, the only GP in town") can slip past.
+- **Common-word names leak on their own.** A surname that is also an ordinary word, like Brown or Rose, is only redacted next to its first name ("John Brown") or after a title ("Mr Brown", "Dr. Brown"). On its own ("Brown said yes") it is left alone, so that "the brown fox" isn't touched. `mirage add` it if you need it covered everywhere.
 - **Always skim the output**, or run `mirage scan` first, and `mirage add` anything it misses.
 - The vault (`~/.mirage/vaults/`) stores your real values in plain JSON with owner-only permissions. Treat it like any other sensitive file.
 

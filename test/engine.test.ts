@@ -253,6 +253,25 @@ describe('redact and restore', () => {
     expect(m.vault.entries.filter((e) => e.original === 'Brown')).toHaveLength(1);
   });
 
+  it('redacts a common-word surname after a title', () => {
+    const m = fresh();
+    m.redact('John Brown saw the brown fox.');
+    const fake = m.vault.findAnyOriginal('Brown')!.fake;
+    const cases: Array<[string, string]> = [
+      ['Mr Brown called.', `Mr ${fake} called.`],
+      ['Ask Dr. Brown first.', `Ask Dr. ${fake} first.`],
+      ['MRS BROWN is here.', `MRS ${fake.toUpperCase()} is here.`],
+      ['The brown fox.', 'The brown fox.'],
+      ['Brown is my favourite colour.', 'Brown is my favourite colour.'],
+    ];
+    for (const [input, expected] of cases) {
+      const r = m.redact(input);
+      expect(r.text).toBe(expected);
+      expect(m.restore(r.text).text).toBe(input);
+    }
+    expect(m.vault.findAnyOriginal('Brown')!.direction).toBe('restore');
+  });
+
   it('stores a single-word name once', () => {
     const m = fresh();
     m.redact('Thanks Priya, see you soon. Priya says hi.');
