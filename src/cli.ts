@@ -110,7 +110,10 @@ function printSummary(replacements: Replacement[], direction: 'redact' | 'restor
     err(pc.bold(`${pad('TYPE', w[0])}  ${pad(direction === 'redact' ? 'ORIGINAL' : 'FAKE', w[1])}    ${direction === 'redact' ? 'FAKE' : 'ORIGINAL'}`));
     for (const [type, from, to, count] of rows) {
       const colour = TYPE_COLOURS[type as EntityType];
-      err(`${colour(pad(type, w[0]))}  ${pad(from, w[1])}  ${pc.dim('→')} ${pad(to, w[2])} ${pc.dim(count)}`.trimEnd());
+      // Pad the last column only when a count follows it: pc.dim('') still emits escape codes,
+      // so trailing padding can't be trimmed off afterwards.
+      const tail = count ? `${pad(to, w[2])} ${pc.dim(count)}` : to;
+      err(`${colour(pad(type, w[0]))}  ${pad(from, w[1])}  ${pc.dim('→')} ${tail}`);
     }
   }
   if (direction === 'redact') err(pc.yellow('Always skim the result: automatic detection can miss things.'));
