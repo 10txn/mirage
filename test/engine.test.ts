@@ -1,0 +1,373 @@
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Mirage } from '../src/engine.js';
+import { FIRST_NAMES, SURNAMES } from '../src/fakes.js';
+import { luhnValid } from '../src/patterns.js';
+import type { Detection, EntityType, MirageConfig } from '../src/types.js';
+import { Vault } from '../src/vault.js';
+
+const fresh = (config?: Partial<MirageConfig>) => new Mirage({ config });
+
+const typesOf = (ds: Detection[]) => new Map(ds.map((d) => [d.value, d.type]));
+const found = (text: string, config?: Partial<MirageConfig>) => typesOf(fresh(config).detect(text));
+
+const STRUCTURED = [
+  ['EMAIL', 'priya.patel@bluewater.co.uk'],
+  ['PHONE', '07911 123456'],
+  ['PHONE', '+44 20 7946 1234'],
+  ['PHONE', '020 7123 4567'],
+  ['PHONE', '+1 415 555 2671'],
+  ['POSTCODE', 'SW1A 1AA'],
+  ['POSTCODE', 'M1 1AE'],
+  ['CARD', '4111 1111 1111 1111'],
+  ['CARD', '5555-5555-5555-4444'],
+  ['IBAN', 'GB29 NWBK 6016 1331 9268 19'],
+  ['NINO', 'AB 12 34 56 C'],
+  ['IP', '10.0.4.12'],
+  ['IP', 'fe80::1ff:fe23:4567:890a'],
+  ['HOST', 'db01.corp'],
+  ['HOST', 'nas.home.arpa'],
+] as const;
+
+const SAMPLE = `Hi, I'm Dr. Priya Patel from Bluewater Analytics in Henley-on-Thames (M1 1AE).
+Email priya.patel@bluewater.co.uk or call 07911 123456 / +44 20 7946 1234.
+Card 4111 1111 1111 1111, IBAN GB29 NWBK 6016 1331 9268 19, sort code 12-34-56, account number 12345678.
+NI: AB 12 34 56 C. Server 10.0.4.12 and fe80::1ff:fe23:4567:890a, also db01.corp.
+STRIPE_KEY=sk_live_abcdefghijklmnop1234 and password = correcthorsebattery
+Priya's manager, Oliver Hartley, lives in Leeds. Ask Mr Hartley or OLIVER.`;
+
+const SAMPLE_ORIGINALS = [
+  'Priya', 'Patel', 'Bluewater Analytics', 'Henley-on-Thames', 'M1 1AE', 'priya.patel@bluewater.co.uk',
+  '07911 123456', '+44 20 7946 1234', '4111 1111 1111 1111', 'GB29 NWBK 6016 1331 9268 19', '12-34-56',
+  '12345678', 'AB 12 34 56 C', '10.0.4.12', 'fe80::1ff:fe23:4567:890a', 'db01.corp',
+  'sk_live_abcdefghijklmnop1234', 'correcthorsebattery', 'Oliver', 'Hartley', 'Leeds', 'OLIVER',
+];
+
+describe('structured detection', () => {
+  it.each(STRUCTURED)('detects %s: %s', (type, value) => {
+    expect(found(`Details: ${value}, thanks.`).get(value)).toBe(type);
+  });
+
+  it('detects sort codes and account numbers after "is"', () => {
+    const f = found('My sort code is 12-34-56 and my account number is 12345678.');
+    expect(f.get('12-34-56')).toBe('ACCOUNT');
+    expect(f.get('12345678')).toBe('ACCOUNT');
+  });
+
+  it('detects sort codes and account numbers', () => {
+    const f = found('sort code 12-34-56, account number 12345678 and acct no 87654321');
+    expect(f.get('12-34-56')).toBe('ACCOUNT');
+    expect(f.get('12345678')).toBe('ACCOUNT');
+    expect(f.get('87654321')).toBe('ACCOUNT');
+  });
+
+  it('skips loopback, unspecified and documentation IPs', () => {
+    const f = found('127.0.0.1 0.0.0.0 255.255.255.0 192.0.2.4 198.51.100.7 203.0.113.9');
+    expect([...f.values()]).not.toContain('IP');
+  });
+
+  it('skips example.internal hosts and banned NINO prefixes', () => {
+    const f = found('srv1.example.internal QQ 12 34 56 A BG 12 34 56 A');
+    expect(f.size).toBe(0);
+  });
+
+  it('postcodes must be uppercase', () => {
+    expect(found('sw1a 1aa').size).toBe(0);
+  });
+
+  it('only accepts + for non-UK international numbers', () => {
+    expect(found('order 4155552671 shipped').size).toBe(0);
+  });
+});
+
+describe('secrets', () => {
+  const SECRETS = [
+    'sk_live_abcdefghijklmnop1234',
+    'rk_test_abcdefghijklmnop1234',
+    'sk-abcdefghijklmnopqrstuvwx1234',
+    'sk-proj-abcdefghijklmnopqrstuvwxyz123',
+    'sk-ant-api03-abcdefghijklmnopqrstuvwxyz',
+    'ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+    'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz',
+    'AKIAIOSFODNN7EXAMPLE',
+    'AIzaSyA1234567890abcdefghijklmnopqrstuv',
+    'xoxb-1234567890-abcdefghij',
+    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+    'MTA1234567890123456789012.GabcDE.abcdefghijklmnopqrstuvwxyz0123456',
+  ];
+  it.each(SECRETS)('detects %s', (secret) => {
+    expect(found(`token: ${secret} end`).get(secret)).toBe('SECRET');
+  });
+
+  it('captures the value of a password assignment', () => {
+    const f = found('db password = correcthorsebattery\napi_key: "abcd1234efgh"');
+    expect(f.get('correcthorsebattery')).toBe('SECRET');
+    expect(f.get('abcd1234efgh')).toBe('SECRET');
+    expect(f.has('password = correcthorsebattery')).toBe(false);
+  });
+
+  it('ignores short assignment values', () => {
+    expect(found('password = abc').size).toBe(0);
+  });
+
+  it('replaces PEM private keys with a placeholder block', () => {
+    const key = '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAabc\ndef123==\n-----END RSA PRIVATE KEY-----';
+    const m = fresh();
+    const r = m.redact(`key:\n${key}\n`);
+    expect(r.text).toMatch(/-----BEGIN RSA PRIVATE KEY-----\n\[MIRAGE_KEY_1\]\n-----END RSA PRIVATE KEY-----/);
+    expect(r.text).not.toContain('MIIEow');
+    expect(m.restore(r.text).text).toBe(`key:\n${key}\n`);
+  });
+
+  it('keeps the recognisable prefix', () => {
+    const r = fresh().redact('sk_live_abcdefghijklmnop1234');
+    expect(r.text).toMatch(/^sk_live_MIRAGE_SECRET_\d+$/);
+  });
+});
+
+describe('names, places and organisations', () => {
+  it('finds a titled name, an org and a hyphenated town', () => {
+    const f = found("Hi, I'm Dr. Priya Patel from Bluewater Analytics in Henley-on-Thames.");
+    expect(f.get('Priya Patel')).toBe('PERSON');
+    expect(f.get('Bluewater Analytics')).toBe('ORG');
+    expect(f.get('Henley-on-Thames')).toBe('PLACE');
+  });
+
+  it('catches the first name of an unfamiliar full name with no verb', () => {
+    const m = fresh();
+    const r = m.redact('Priya Patel 07911 123456');
+    expect(r.text).not.toContain('Priya');
+    expect(r.text).not.toContain('Patel');
+    expect(SURNAMES).toContain(m.vault.findOriginal('Patel')!.fake);
+    expect(FIRST_NAMES).toContain(m.vault.findOriginal('Priya')!.fake);
+  });
+
+  it('does not stretch a name over a verb or a place', () => {
+    expect([...found('Ask Patel about it. Patel Leeds office.').keys()].sort()).toEqual(['Leeds', 'Patel']);
+  });
+
+  it('does not turn "London-based" into a place', () => {
+    expect(found('a London-based firm').size).toBe(0);
+  });
+
+  it('finds a plain city', () => {
+    expect(found('She moved to Leeds last year.').get('Leeds')).toBe('PLACE');
+  });
+
+  it('finds orgs with legal suffixes', () => {
+    expect(found('I work for Acme Widgets Ltd now.').get('Acme Widgets Ltd')).toBe('ORG');
+  });
+
+  it('leaves brands and countries alone', () => {
+    const f = found('We use Google, Microsoft, GitHub, Claude and ChatGPT across the UK and Europe on Monday.');
+    expect(f.size).toBe(0);
+  });
+
+  it('leaves Will/May at the start of a sentence and the verbs will/mark alone', () => {
+    const text = 'Will you come? May I ask? I will mark it later. Mark my words.';
+    const r = fresh().redact(text);
+    expect(r.text).toBe(text);
+  });
+});
+
+describe('card validation', () => {
+  it('Luhn rejects random digit runs', () => {
+    expect(luhnValid('4111111111111111')).toBe(true);
+    expect(luhnValid('4111111111111112')).toBe(false);
+    expect(luhnValid('0000000000000000')).toBe(false);
+    expect(luhnValid('1234567890123456')).toBe(false);
+    expect(found('Order ref 1234567890123456 and 4111111111111112').size).toBe(0);
+  });
+});
+
+describe('redact and restore', () => {
+  it('leaves no original values behind', () => {
+    const r = fresh().redact(SAMPLE);
+    for (const o of SAMPLE_ORIGINALS) expect(r.text, o).not.toContain(o);
+  });
+
+  it('round-trips exactly', () => {
+    for (let i = 0; i < 20; i++) {
+      const m = fresh();
+      const r = m.redact(SAMPLE);
+      expect(m.restore(r.text).text).toBe(SAMPLE);
+    }
+  });
+
+  it('keeps names consistent across full name, first name, Mr Surname and ALL CAPS', () => {
+    const m = fresh();
+    const r = m.redact('John Smithson called. Later John said Mr Smithson would ring. JOHN SMITHSON signed.');
+    const first = m.vault.findOriginal('John')!.fake;
+    const last = m.vault.findOriginal('Smithson')!.fake;
+    expect(r.text).toBe(
+      `${first} ${last} called. Later ${first} said Mr ${last} would ring. ${first.toUpperCase()} ${last.toUpperCase()} signed.`,
+    );
+  });
+
+  it('does not create a separate entry for an ALL-CAPS name', () => {
+    const m = fresh();
+    m.redact('OLIVER was cc\'d. Mr Oliver Hartley signed off.');
+    expect(m.vault.entries.some((e) => e.original === 'OLIVER')).toBe(false);
+    expect(m.vault.entries.map((e) => e.original).sort()).toEqual(['Hartley', 'Oliver']);
+  });
+
+  it('restores a reply that only uses the first name and a possessive', () => {
+    const m = fresh();
+    m.redact('My colleague Priya Patel needs a reference letter.');
+    const fakeFirst = m.vault.findOriginal('Priya')!.fake;
+    const fakeLast = m.vault.findOriginal('Patel')!.fake;
+    const reply = `Sure! Here is ${fakeFirst}'s letter. Dear Ms ${fakeLast}, ${fakeFirst} is great.`;
+    expect(m.restore(reply).text).toBe("Sure! Here is Priya's letter. Dear Ms Patel, Priya is great.");
+  });
+
+  it('uses the same fake across two redactions in one vault', () => {
+    const m = fresh();
+    const a = m.redact('Email priya.patel@bluewater.co.uk, from Oliver Hartley.');
+    const b = m.redact('Did Oliver reply to priya.patel@bluewater.co.uk?');
+    const email = m.vault.findOriginal('priya.patel@bluewater.co.uk')!.fake;
+    const oliver = m.vault.findOriginal('Oliver')!.fake;
+    expect(a.text).toContain(email);
+    expect(b.text).toBe(`Did ${oliver} reply to ${email}?`);
+  });
+
+  it('never chains replacements', () => {
+    const vault = new Vault('test');
+    vault.add({ type: 'PERSON', original: 'Alice', fake: 'Bella' });
+    vault.add({ type: 'PERSON', original: 'Bella', fake: 'Cora' });
+    const m = new Mirage({ vault });
+    expect(m.redact('Alice and Bella').text).toBe('Bella and Cora');
+    expect(m.restore('Bella and Cora').text).toBe('Alice and Bella');
+  });
+
+  it('handles John Brown without touching the brown fox', () => {
+    const m = fresh();
+    const r = m.redact('John Brown saw the brown fox.');
+    const brown = m.vault.findAnyOriginal('Brown')!;
+    expect(brown.direction).toBe('restore');
+    expect(r.text).not.toContain('John Brown');
+    expect(r.text).toMatch(/ saw the brown fox\.$/);
+    expect(m.restore(`Mr ${brown.fake} said hello.`).text).toBe('Mr Brown said hello.');
+    expect(m.restore(r.text).text).toBe('John Brown saw the brown fox.');
+    expect(m.vault.entries.filter((e) => e.original === 'Brown')).toHaveLength(1);
+  });
+
+  it('stores a single-word name once', () => {
+    const m = fresh();
+    m.redact('Thanks Priya, see you soon. Priya says hi.');
+    expect(m.vault.entries.filter((e) => e.original === 'Priya')).toHaveLength(1);
+    expect(m.vault.entries[0].direction).toBe('both');
+  });
+});
+
+describe('config', () => {
+  it('redacts custom terms case-insensitively', () => {
+    const m = fresh({ customTerms: [{ term: 'Project Falcon' }, { term: 'Zed', type: 'PERSON' }] });
+    const r = m.redact('Project Falcon is late; project falcon needs Zed.');
+    expect(r.text).not.toMatch(/falcon/i);
+    expect(r.text).not.toContain('Zed');
+    expect(r.text).toMatch(/REDACTED_\d+ is late; REDACTED_\d+ needs/);
+    // Case-insensitive terms share one fake, so every casing restores to the first one seen.
+    expect(m.restore(r.text).text).toBe('Project Falcon is late; Project Falcon needs Zed.');
+  });
+
+  it('honours the allow list', () => {
+    const text = 'Ask Priya Patel in Leeds.';
+    expect(found(text, { allow: ['Leeds'] }).has('Leeds')).toBe(false);
+    expect(found(text, { allow: ['leeds'] }).has('Priya Patel')).toBe(true);
+  });
+
+  it('disable turns a type off', () => {
+    const text = 'Mail priya@bluewater.co.uk or call 07911 123456.';
+    const f = found(text, { disable: ['EMAIL'] });
+    expect(f.has('priya@bluewater.co.uk')).toBe(false);
+    expect(f.get('07911 123456')).toBe('PHONE');
+    expect(found('Ask Priya Patel.', { disable: ['PERSON'] }).size).toBe(0);
+  });
+});
+
+describe('fakes are safe', () => {
+  const fakeFor = (text: string, type: EntityType) => {
+    const m = fresh();
+    m.redact(text);
+    const e = m.vault.entries.find((x) => x.type === type);
+    expect(e, `no ${type} entry for ${text}`).toBeDefined();
+    return e!.fake;
+  };
+
+  it('uses Ofcom drama ranges for phones', () => {
+    for (let i = 0; i < 20; i++) {
+      expect(fakeFor('call 07911 123456', 'PHONE')).toMatch(/^07700 900\d{3}$/);
+      expect(fakeFor('call +447911123456', 'PHONE')).toMatch(/^\+44 7700 900\d{3}$/);
+      expect(fakeFor('call 0113 496 0000', 'PHONE')).toMatch(/^01632 960\d{3}$/);
+    }
+  });
+
+  it('uses documentation IPs, example.com emails and Q/X postcodes', () => {
+    for (let i = 0; i < 20; i++) {
+      expect(fakeFor('ip 10.1.2.3', 'IP')).toMatch(/^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}$/);
+      expect(fakeFor('ip fe80::1ff:fe23:4567:890a', 'IP')).toMatch(/^2001:db8::[0-9a-f]+$/);
+      expect(fakeFor('mail a.b@c.co.uk', 'EMAIL')).toMatch(/^[a-z]+\.[a-z]+\d{2}@example\.com$/);
+      expect(fakeFor('postcode SW1A 1AA', 'POSTCODE')).toMatch(/^(QX|QZ|XQ|XZ)\d{1,2} \d[A-Z]{2}$/);
+      expect(fakeFor('NI AB123456C', 'NINO')).toMatch(/^QQ\d{6}[A-D]$/);
+      expect(fakeFor('host db01.corp', 'HOST')).toMatch(/^srv\d+\.example\.internal$/);
+    }
+  });
+
+  it('makes Luhn-valid cards with the same grouping', () => {
+    for (let i = 0; i < 50; i++) {
+      const spaced = fakeFor('card 4111 1111 1111 1111', 'CARD');
+      expect(spaced).toMatch(/^4000 \d{4} \d{4} \d{4}$/);
+      expect(luhnValid(spaced)).toBe(true);
+      const dashed = fakeFor('card 378282246310005', 'CARD');
+      expect(dashed).toMatch(/^4000\d{11}$/);
+      expect(luhnValid(dashed)).toBe(true);
+    }
+  });
+
+  it('never reuses a value that appears in the input', () => {
+    const m = fresh({ customTerms: [{ term: 'Secret Thing' }] });
+    const r = m.redact('Secret Thing and REDACTED_1 are different.');
+    expect(r.text).toBe('REDACTED_2 and REDACTED_1 are different.');
+  });
+});
+
+describe('vault persistence', () => {
+  let home: string;
+  const prev = process.env.MIRAGE_HOME;
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), 'mirage-test-'));
+    process.env.MIRAGE_HOME = home;
+  });
+  afterAll(() => {
+    if (prev === undefined) delete process.env.MIRAGE_HOME;
+    else process.env.MIRAGE_HOME = prev;
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it('saves and reloads', () => {
+    const m = new Mirage({ vault: 'chat-1' });
+    const r = m.redact('Ask Priya Patel at priya@bluewater.co.uk.');
+    m.save();
+    const file = join(home, 'vaults', 'chat-1.json');
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(join(home, 'vaults')).mode & 0o777).toBe(0o700);
+
+    const again = new Mirage({ vault: 'chat-1' });
+    expect(again.vault.entries).toEqual(m.vault.entries);
+    expect(again.restore(r.text).text).toBe('Ask Priya Patel at priya@bluewater.co.uk.');
+    expect(again.redact('Priya again').text).toBe(r.text.match(/^Ask (\S+)/)![1] + ' again');
+    expect(Vault.list()).toContain('chat-1');
+
+    again.vault.clear();
+    expect(Vault.load('chat-1').entries).toHaveLength(0);
+  });
+
+  it('rejects invalid vault names', () => {
+    for (const bad of ['../etc', 'a/b', '', 'a b', '..', 'x\\y']) {
+      expect(() => new Vault(bad), bad).toThrow(/Invalid vault name/);
+    }
+    expect(() => new Vault('chat-2024.v1_ok')).not.toThrow();
+  });
+});

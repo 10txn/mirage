@@ -1,0 +1,189 @@
+<div align="center">
+<img src="docs/logo.png" alt="mirage logo" width="200">
+
+# Mirage
+
+**Swap your personal info for realistic fake info before pasting into your ai of choice, then swap it back into the reply. 100% local redaction.**
+
+[![npm](https://img.shields.io/npm/v/mirage-redact?color=black)](https://www.npmjs.com/package/mirage-redact)
+[![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
+![local only](https://img.shields.io/badge/network%20calls-zero-black)
+
+</div>
+
+---
+
+
+## The problem
+
+You want AI help with an email thread, a contract, a CV or some server logs, but they're full of real names, addresses, phone numbers and API keys.
+
+Blacking them out with `[REDACTED]` wrecks the context. The AI can't tell who's who, and you can't use its answer without putting everything back by hand.
+
+## What mirage does
+
+```text
+$ mirage redact email.txt
+
+Hey, Our box is 198.51.100.24 and the Stripe key is sk_live_MIRAGE_SECRET_1.
+
+mirage: 2 replacement(s)
+  IP       10.0.4.22 → 198.51.100.24
+  SECRET   sk_liv… → sk_live_MIRAGE_SECRET_1
+```
+
+Paste the safe text into any AI. When it replies, run `mirage restore` and every redacted name turns back into it's original.
+
+- **Reversible:** the AI's reply gets your real details back, even when it only uses a first name or a possessive ("Odin's invoice" -> "Alex's invoice").
+- **Consistent:** "John Smith", "John", "Mr Smith" and "JOHN SMITH" all map to the same fake, across every message in a conversation.
+- **Realistic but harmless:** the fakes read naturally but can never reach a real person (see [below](#safe-fakes)).
+- **Local:** no network calls, no telemetry, no account. 
+
+## Install
+
+```bash
+npm install -g mirage-redact
+```
+
+Or try it without installing:
+
+```bash
+npx mirage-redact scan notes.txt
+```
+
+Requires Node 18+.
+
+## Usage
+
+```bash
+mirage redact doc.txt            # safe text to stdout, summary to stderr
+cat doc.txt | mirage redact -c   # read stdin and copy the result
+mirage restore reply.txt         # put your real details back
+mirage scan doc.txt              # preview what would be caught; changes nothing
+```
+
+### Clipboard mode
+
+```bash
+mirage clip redact               # redact whatever you copied
+mirage clip restore              # restore the AI's copied reply
+```
+
+Bind these to hotkeys and the whole thing becomes **copy -> hotkey -> paste**:
+
+| Platform | Example |
+|---|---|
+| macOS (skhd) | `cmd + shift - r : mirage clip redact` |
+| macOS (Raycast / Shortcuts) | Run Shell Script → `mirage clip redact` |
+| niri | `Mod+Shift+R { spawn "mirage" "clip" "redact"; }` |
+| Hyprland | `bind = SUPER SHIFT, R, exec, mirage clip redact` |
+
+### Teach it your own terms
+
+Automatic detection can't know your company name or what your servers are called. Add them once:
+
+```bash
+mirage add "Alex" --type person
+mirage add "Brightline" --type org
+mirage add "prod-db-01"
+mirage allow "Leeds"             # never redact this
+```
+
+Or drop a `.mirage.json` into a project:
+
+```json
+{
+  "customTerms": [{ "term": "Project Falcon", "type": "ORG" }],
+  "allow": ["Leeds"],
+  "disable": ["IP"]
+}
+```
+
+### One vault per conversation
+
+Each vault keeps its own set of fakes:
+
+```bash
+mirage -v client-a redact brief.txt
+mirage -v client-a restore reply.txt
+mirage vault show                # list every mapping
+mirage vault clear               # start fresh
+```
+
+## What it detects
+
+| Type | Examples |
+|---|---|
+| `PERSON` `PLACE` `ORG` | names (incl. titles and possessives), towns incl. "X-on-Y", companies ending in Ltd/Labs/Group… |
+| `EMAIL` `PHONE` `POSTCODE` | UK mobiles and landlines, `+` international numbers, UK postcodes |
+| `CARD` `IBAN` `ACCOUNT` `NINO` | Luhn-checked cards, mod-97-checked IBANs, sort codes and account numbers, NI numbers |
+| `SECRET` | OpenAI, Anthropic, Stripe, GitHub, AWS, Google, Slack and Discord keys, JWTs, private keys, `password=…` |
+| `IP` `HOST` | IPv4/IPv6, internal hostnames (`.local`, `.lan`, `.internal`, `.corp`) |
+| `CUSTOM` | anything you `mirage add` |
+
+Big brands, countries and weekdays (Microsoft, GitHub, UK, Monday…) are left alone, because hiding them just confuses the AI.
+
+## Safe fakes
+
+| Type | Fake comes from | Why it's safe |
+|---|---|---|
+| Phone | `07700 900xxx`, `01632 960xxx` | Ofcom reserves these ranges for TV and film |
+| Email | `@example.com` | reserved domain, never delivers |
+| IP | `192.0.2.x`, `198.51.100.x`, `203.0.113.x` | documentation-only ranges |
+| Card | `4000…` | Luhn-valid but a test prefix |
+| NI number | `QQ …` | prefix HMRC never issues |
+| Postcode | `QX`, `XQ`… areas | no real postcode starts with Q or X |
+| Secret | `sk_live_MIRAGE_SECRET_1` | keeps the prefix so the AI knows what kind of key it was |
+
+## Use it as a library
+
+```ts
+import { Mirage, Vault } from 'mirage-redact';
+
+const m = new Mirage(Vault.load('chat-1'));
+
+const { text } = m.redact(input);      // send `text` to your LLM
+const answer = m.restore(llmReply);    // real details back in
+m.vault.save();
+```
+
+Handy for wrapping any LLM API call so personal data never leaves your app.
+
+## How it works
+
+1. **Detect:** regex + validators for structured data (cards, IBANs, keys…), then an NLP pass ([compromise](https://github.com/spencermountain/compromise)) plus heuristics for names, places and organisations.
+2. **Map:** each new value gets a fake of the same type, stored in a local vault. Names are mapped word by word, which keeps first-name-only mentions consistent.
+3. **Replace:** every known value is swapped in a single pass with Unicode word boundaries, so replacements never chain and "Will" the name never touches "will" the verb.
+4. **Restore:** the same pass, in reverse.
+
+## ⚠️ Limitations
+
+mirage **reduces** what you share. It does **not guarantee** that nothing personal gets through.
+
+- Name detection is heuristic. Unusual names, nicknames and indirect clues ("my sister, the only GP in town") can slip past.
+- **Always skim the output**, or run `mirage scan` first, and `mirage add` anything it misses.
+- The vault (`~/.mirage/vaults/`) stores your real values in plain JSON with owner-only permissions. Treat it like any other sensitive file.
+
+## Roadmap
+
+- [ ] On-device ML model for better name detection
+- [ ] macOS menu bar app with global hotkeys
+- [ ] Browser extension that redacts as you type into ChatGPT / Claude
+- [ ] Encrypted vaults
+- [ ] Phone, postcode and ID formats for more countries
+
+## Contributing
+
+PRs are welcome. Each detector is a small regex + validator in `src/patterns.ts`, so new countries' formats make great first contributions.
+
+```bash
+git clone https://github.com/<your-username>/mirage
+cd mirage
+npm install
+npm test
+npm run dev -- redact some.txt
+```
+
+## License
+
+[MIT](LICENSE). Provided as is, with no warranty.
