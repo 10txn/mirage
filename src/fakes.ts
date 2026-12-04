@@ -186,6 +186,11 @@ export class FakeFactory {
     }
   }
 
+  /** "verity.uttley" → "verity.uttley78@example.com", with a suffix nobody is using. */
+  emailFor(local: string): string {
+    return this.unique(() => `${local}${pad(randomInt(100), 2)}@example.com`);
+  }
+
   private place(original: string): string {
     const name = () => pick(PLACE_START) + pick(PLACE_END);
     const hyphen = original.match(/^[^-]+-(on|upon|under|le|by|in|en|cum|super|next|juxta|sub|over|at|the|de|la|sur)-/i);

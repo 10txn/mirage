@@ -87,6 +87,8 @@ export class Mirage {
   readonly vault: Vault;
   readonly config: MirageConfig;
   private currentText = '';
+  /** People detected in the text being redacted, for building their email addresses. */
+  private currentPeople: string[] = [];
   private readonly fakes: FakeFactory;
 
   constructor(options: MirageOptions = {}) {
@@ -186,11 +188,15 @@ export class Mirage {
   redact(text: string): ReplaceResult {
     this.currentText = text;
     try {
-      // Register normal casing before ALL-CAPS forms, so "OLIVER" reuses Oliver's fake.
-      const detections = this.detect(text).sort((a, b) => Number(isAllCaps(a.value)) - Number(isAllCaps(b.value)));
+      // Register normal casing before ALL-CAPS forms, so "OLIVER" reuses Oliver's fake,
+      // and emails last, so "priya.patel@…" can be built from Priya Patel's fake name.
+      const rank = (d: Detection) => (d.type === 'EMAIL' ? 2 : 0) + Number(isAllCaps(d.value));
+      const detections = this.detect(text).sort((a, b) => rank(a) - rank(b));
+      this.currentPeople = detections.filter((d) => d.type === 'PERSON').map((d) => d.value);
       for (const d of detections) this.register(d);
     } finally {
       this.currentText = '';
+      this.currentPeople = [];
     }
     const rules: Rule[] = this.vault.entries
       .filter((e) => e.direction === 'both')
@@ -246,7 +252,53 @@ export class Mirage {
     }
     const caseSensitive = d.source === 'custom' ? false : isCaseSensitive(d.type);
     if (this.vault.findOriginal(d.value)) return;
-    this.vault.add({ type: d.type, original: d.value, fake: this.fakes.fake(d.type, d.value), caseSensitive });
+    const local = d.type === 'EMAIL' && d.source !== 'custom' ? this.fakeEmailLocal(d.value) : undefined;
+    const fake = local ? this.fakes.emailFor(local) : this.fakes.fake(d.type, d.value);
+    this.vault.add({ type: d.type, original: d.value, fake, caseSensitive });
+  }
+
+  /**
+   * If an email's local part is made from a known person's name ("priya.patel", "ppatel",
+   * "patel_p"), the same shape built from their fake name ("verity.uttley", "vuttley").
+   */
+  private fakeEmailLocal(email: string): string | undefined {
+    const local = email.slice(0, email.lastIndexOf('@')).toLowerCase().replace(/\d+$/, '');
+    const fakeWord = (word: string) =>
+      isInitial(word)
+        ? word.replace(/\./g, '') // initials stay as they are in the redacted name
+        : this.vault.entries.find((e) => e.type === 'PERSON' && e.original.toLowerCase() === word.toLowerCase())?.fake;
+
+    const people = new Set<string>(this.currentPeople);
+    for (const e of this.vault.entries) if (e.type === 'PERSON') people.add(e.original);
+    for (const person of people) {
+      // First and last word only: "Mary Jane Smith" → mary.smith.
+      const words = person.split(/\s+/).filter(Boolean);
+      const real = words.length > 1 ? [words[0], words[words.length - 1]] : words;
+      const fake = real.map(fakeWord);
+      if (real.length === 0 || fake.some((f) => !f)) continue;
+      const [rf, rl = ''] = real.map((w) => w.replace(/\./g, '').toLowerCase());
+      const [ff, fl = ''] = (fake as string[]).map((w) => w.toLowerCase());
+      const shapes: Array<[string[], string[]]> = rl
+        ? [
+            [[rf, rl], [ff, fl]],
+            [[rl, rf], [fl, ff]],
+            [[rf[0], rl], [ff[0], fl]],
+            [[rl, rf[0]], [fl, ff[0]]],
+            [[rf, rl[0]], [ff, fl[0]]],
+            [[rf], [ff]],
+            [[rl], [fl]],
+          ]
+        : [[[rf], [ff]]];
+      for (const sep of ['.', '_', '-', '']) {
+        for (const [r, f] of shapes) if (r.join(sep) === local) return f.join(sep);
+      }
+    }
+
+    // A name from an earlier message: every piece between separators is a known name word.
+    const pieces = local.split(/([._-])/);
+    if (pieces.length < 3) return undefined;
+    const mapped = pieces.map((p, i) => (i % 2 === 1 ? p : !isInitial(p) ? fakeWord(p)?.toLowerCase() : undefined));
+    return mapped.every((p) => p !== undefined) ? mapped.join('') : undefined;
   }
 
   /**
@@ -330,6 +382,10 @@ function trimStreetLead(m: PatternMatch): PatternMatch {
   if (words.length < 3 || !notPartOfName(words[0])) return m;
   const cut = m.value.indexOf(words[1], words[0].length);
   return { ...m, value: m.value.slice(cut), index: m.index + cut };
+}
+
+function isInitial(word: string): boolean {
+  return word.replace(/\./g, '').length < 2;
 }
 
 function isAllCaps(value: string): boolean {

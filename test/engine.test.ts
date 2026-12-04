@@ -330,6 +330,47 @@ describe('street addresses', () => {
   });
 });
 
+describe('emails built from names', () => {
+  const fakeName = (m: Mirage, word: string) => m.vault.findAnyOriginal(word)!.fake.toLowerCase();
+
+  it('builds the fake email from the fake name, keeping order and separator', () => {
+    const m = fresh();
+    const text = 'Priya Patel <priya.patel@gmail.com>, priya_patel@x.co.uk, patel-priya@x.co.uk, priyapatel@x.co.uk';
+    const r = m.redact(text);
+    const [f, l] = [fakeName(m, 'Priya'), fakeName(m, 'Patel')];
+    for (const local of [`${f}.${l}`, `${f}_${l}`, `${l}-${f}`, `${f}${l}`]) {
+      expect(r.text).toMatch(new RegExp(`[ <]${local}\\d{2}@example\\.com`));
+    }
+    expect(m.restore(r.text).text).toBe(text);
+  });
+
+  it('handles an initial plus surname', () => {
+    const m = fresh();
+    const r = m.redact('Priya Patel, ppatel@bluewater.co.uk');
+    expect(r.text).toMatch(new RegExp(`, ${fakeName(m, 'Priya')[0]}${fakeName(m, 'Patel')}\\d{2}@example\\.com$`));
+  });
+
+  it('uses a name from an earlier message', () => {
+    const m = fresh();
+    m.redact('Priya Patel called.');
+    const r = m.redact('Reply to priya.patel@work.com');
+    expect(r.text).toMatch(new RegExp(`^Reply to ${fakeName(m, 'Priya')}\\.${fakeName(m, 'Patel')}\\d{2}@example\\.com$`));
+  });
+
+  it('keeps a random fake for unrelated emails', () => {
+    const m = fresh();
+    const r = m.redact('Priya Patel, info@bluewater.co.uk, priya.sales@bluewater.co.uk');
+    const fake = (e: string) => m.vault.findOriginal(e)!.fake;
+    for (const e of ['info@bluewater.co.uk', 'priya.sales@bluewater.co.uk']) {
+      expect(fake(e)).toMatch(/^[a-z]+\.[a-z]+\d{2}@example\.com$/);
+    }
+    // "priya.sales" is not half-mapped to "<fake>.sales".
+    expect(fake('priya.sales@bluewater.co.uk')).not.toMatch(/\.sales/);
+    expect(fake('info@bluewater.co.uk')).not.toMatch(/^info/);
+    expect(m.restore(r.text).text).toBe('Priya Patel, info@bluewater.co.uk, priya.sales@bluewater.co.uk');
+  });
+});
+
 describe('config', () => {
   it('redacts custom terms case-insensitively', () => {
     const m = fresh({ customTerms: [{ term: 'Project Falcon' }, { term: 'Zed', type: 'PERSON' }] });
