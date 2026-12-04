@@ -122,6 +122,11 @@ function nameLike(word: string): boolean {
   return w.has('#Noun') && !w.has('(#Pronoun|#Verb|#Adverb|#Determiner|#Preposition|#Conjunction|#Adjective|#Value|#Date)');
 }
 
+/** Is this capitalised word a verb, adverb… that only starts the sentence ("Visited Mill Lane")? */
+export function notPartOfName(word: string): boolean {
+  return nlp(word).has('(#Verb|#Adverb|#Pronoun|#Determiner|#Preposition|#Conjunction)');
+}
+
 /** Grow a person match by one name-like capitalised word on each side, on the same line. */
 function widenName(text: string, name: string, isOther: (w: string) => boolean): string[] {
   const out = new Set<string>();

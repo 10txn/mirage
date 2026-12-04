@@ -280,6 +280,56 @@ describe('redact and restore', () => {
   });
 });
 
+describe('street addresses', () => {
+  it('detects numbered streets, flats and unnumbered streets', () => {
+    const t = found('Flat 3, 14 Orchard Close, 22b Baker Street, 7 Crown Court and Mill Lane.');
+    expect(t.get('Flat 3, 14 Orchard Close')).toBe('ADDRESS');
+    expect(t.get('22b Baker Street')).toBe('ADDRESS');
+    expect(t.get('7 Crown Court')).toBe('ADDRESS');
+    expect(t.get('Mill Lane')).toBe('ADDRESS');
+  });
+
+  it('detects "Mill Lane" as an address, not a person or place', () => {
+    const t = found('I live on Mill Lane, near the station.');
+    expect(t.get('Mill Lane')).toBe('ADDRESS');
+    expect([...t.keys()].filter((v) => v !== 'Mill Lane')).toEqual([]);
+  });
+
+  it('leaves non-addresses alone', () => {
+    for (const text of ['the Supreme Court ruled', 'I have 2 Park passes', 'Ask Mr Lane.', 'The road is closed.']) {
+      expect([...found(text).values()]).not.toContain('ADDRESS');
+    }
+    expect(found('Visited Mill Lane today').get('Mill Lane')).toBe('ADDRESS');
+  });
+
+  it('keeps the house number format and the street type', () => {
+    const m = fresh();
+    const r = m.redact('Flat 3, 14 Orchard Close and 22b Baker Street');
+    expect(r.text).toMatch(/^Flat \d, \d\d \p{Lu}\p{Ll}+ Close and \d\db \p{Lu}\p{Ll}+ Street$/u);
+    expect(r.text).not.toContain('Orchard');
+    expect(r.text).not.toContain('Baker');
+  });
+
+  it('uses one fake street for every mention', () => {
+    const m = fresh();
+    const r = m.redact('Flat 3, 14 Orchard Close. Post goes to 14 Orchard Close. Orchard Close is quiet.');
+    const street = m.vault.findOriginal('Orchard Close')!.fake;
+    expect(r.text.split(street)).toHaveLength(4);
+    const house = m.vault.findOriginal('14 Orchard Close')!.fake;
+    expect(r.text.split(house)).toHaveLength(3); // inside the flat address too
+    const later = m.redact('ORCHARD CLOSE, again');
+    expect(later.text).toBe(`${street.toUpperCase()}, again`);
+  });
+
+  it('round-trips exactly', () => {
+    const m = fresh();
+    const text = 'Priya Patel\nFlat 3, 14 Orchard Close\nAshford TN23 1AB\nPreviously 1-3 Market Place and Mill Lane.';
+    const r = m.redact(text);
+    for (const s of ['Orchard', 'Market Place', 'Mill Lane']) expect(r.text).not.toContain(s);
+    expect(m.restore(r.text).text).toBe(text);
+  });
+});
+
 describe('config', () => {
   it('redacts custom terms case-insensitively', () => {
     const m = fresh({ customTerms: [{ term: 'Project Falcon' }, { term: 'Zed', type: 'PERSON' }] });

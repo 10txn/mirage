@@ -1,7 +1,7 @@
 import { emptyConfig, mergeConfigs } from './config.js';
 import { FakeFactory } from './fakes.js';
-import { COMMON_WORDS, DEFAULT_ALLOW, detectEntities, escapeRe, TITLES } from './nlp.js';
-import { detectPatterns } from './patterns.js';
+import { COMMON_WORDS, DEFAULT_ALLOW, detectEntities, escapeRe, notPartOfName, TITLES } from './nlp.js';
+import { detectPatterns, type PatternMatch, splitAddress } from './patterns.js';
 import type { Detection, EntityType, MirageConfig, Replacement, ReplaceResult, VaultEntry } from './types.js';
 import { CASE_SENSITIVE_TYPES, Vault } from './vault.js';
 
@@ -122,11 +122,25 @@ export class Mirage {
       }
     }
 
-    for (const m of detectPatterns(text, disabled)) raw.push({ type: m.type, value: m.value, source: 'pattern' });
+    const patterns = detectPatterns(text, disabled).map(trimStreetLead);
+    for (const m of patterns) raw.push({ type: m.type, value: m.value, source: 'pattern' });
 
     if (NLP_TYPES.some((t) => !disabled.has(t))) {
+      // A name or place that only ever appears inside a street address ("Mill" in "Mill Lane")
+      // is part of the street, not an entity of its own.
+      const addresses = patterns.filter((m) => m.type === 'ADDRESS').map((m) => [m.index, m.index + m.value.length]);
+      const outsideAddress = (value: string) => {
+        const re = new RegExp(`${BOUNDARY_START}${escapeRe(value)}${BOUNDARY_END}`, 'gu');
+        for (const m of text.matchAll(re)) {
+          const start = m.index ?? 0;
+          if (!addresses.some(([s, e]) => start >= s && start + value.length <= e)) return true;
+        }
+        return false;
+      };
       for (const m of detectEntities(text, allow)) {
-        if (!disabled.has(m.type)) raw.push({ type: m.type, value: m.value, source: 'nlp' });
+        if (disabled.has(m.type)) continue;
+        if (addresses.length > 0 && !outsideAddress(m.value)) continue;
+        raw.push({ type: m.type, value: m.value, source: 'nlp' });
       }
     }
 
@@ -226,9 +240,34 @@ export class Mirage {
       this.registerPerson(d.value);
       return;
     }
+    if (d.type === 'ADDRESS' && d.source !== 'custom') {
+      this.registerAddress(d.value);
+      return;
+    }
     const caseSensitive = d.source === 'custom' ? false : isCaseSensitive(d.type);
     if (this.vault.findOriginal(d.value)) return;
     this.vault.add({ type: d.type, original: d.value, fake: this.fakes.fake(d.type, d.value), caseSensitive });
+  }
+
+  /**
+   * Addresses are mapped street first, so "14 Orchard Close", "Flat 3, 14 Orchard Close"
+   * and a later "Orchard Close" on its own all use the same fake street.
+   */
+  private registerAddress(full: string): void {
+    const { flat, number, street } = splitAddress(full);
+    // Street, then house on the street, then flat in the house: each fake builds on the one before.
+    let original = street;
+    let entry =
+      this.vault.findOriginal(street) ??
+      this.vault.add({ type: 'ADDRESS', original: street, fake: this.fakes.fake('ADDRESS', street) });
+    for (const part of [number, flat]) {
+      if (!part) continue;
+      const parent = entry;
+      original = part + original;
+      entry =
+        this.vault.findOriginal(original) ??
+        this.vault.add({ type: 'ADDRESS', original, fake: this.fakes.houseOnStreet(part, parent.fake) });
+    }
   }
 
   /**
@@ -282,6 +321,15 @@ export class Mirage {
       this.vault.add({ type: 'PERSON', original: full, fake: fakeWords.join(' ') });
     }
   }
+}
+
+/** Drop a sentence-opening verb from a street with no house number: "Visited Mill Lane" → "Mill Lane". */
+function trimStreetLead(m: PatternMatch): PatternMatch {
+  if (m.type !== 'ADDRESS' || splitAddress(m.value).number) return m;
+  const words = m.value.split(/[ \t]+/);
+  if (words.length < 3 || !notPartOfName(words[0])) return m;
+  const cut = m.value.indexOf(words[1], words[0].length);
+  return { ...m, value: m.value.slice(cut), index: m.index + cut };
 }
 
 function isAllCaps(value: string): boolean {

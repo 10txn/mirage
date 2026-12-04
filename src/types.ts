@@ -5,6 +5,7 @@ export const ENTITY_TYPES = [
   'EMAIL',
   'PHONE',
   'POSTCODE',
+  'ADDRESS',
   'CARD',
   'IBAN',
   'ACCOUNT',

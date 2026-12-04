@@ -96,6 +96,50 @@ const IPV6 =
 const NINO =
   '\\b(?!BG|GB|NK|KN|TN|NT|ZZ|QQ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\\d{2} ?\\d{2} ?\\d{2} ?[A-D]\\b';
 
+// ---- Street addresses ----
+
+/** Street types that are rarely anything else, so a street needs no house number ("Mill Lane"). */
+export const CLEAR_STREET_TYPES = [
+  'Road', 'Rd', 'Street', 'Lane', 'Ln', 'Avenue', 'Ave', 'Close', 'Drive', 'Crescent', 'Terrace', 'Gardens', 'Grove', 'Mews',
+];
+/** Street types that are also ordinary words or surnames: only after a house number ("14 Crown Court"). */
+export const NUMBERED_STREET_TYPES = ['St', 'Dr', 'Way', 'Court', 'Place', 'Hill', 'Square', 'Park', 'View', 'Rise', 'Row', 'Walk'];
+
+// "St." is the only word inside a street name that may end in a dot ("St. John's Road"),
+// so a match never runs across the end of a sentence.
+const STREET_WORD = "(?:St\\.|\\p{Lu}[\\p{L}'’]+(?:-\\p{L}+)*)";
+/** "Flat 3, " */
+const FLAT_PREFIX = '(?:Flat|Apartment|Apt\\.?|Unit|Suite)[ \\t]+\\d{1,4}[A-Za-z]?,?[ \\t]+';
+/** "14 " / "14a " / "14-16 " */
+const NUMBER_PREFIX = '\\d{1,4}[A-Za-z]?(?:-\\d{1,4}[A-Za-z]?)?,?[ \\t]+';
+/** Everything before the street name: "Flat 3, 14 ". */
+const HOUSE_PREFIX = `(?:${FLAT_PREFIX})?${NUMBER_PREFIX}`;
+/** Capitalised words that are never part of a street name without a house number. */
+const NOT_STREET_START = [
+  'The', 'A', 'An', 'Then', 'On', 'At', 'In', 'To', 'From', 'Via', 'Near', 'Off', 'Of', 'By', 'For', 'With', 'Into',
+  'Onto', 'Along', 'Past', 'And', 'Or', 'But', 'My', 'Our', 'Your', 'Their', 'His', 'Her', 'Its', 'I', 'We', 'You',
+  'They', 'He', 'She', 'It', 'This', 'That', 'Mr', 'Mrs', 'Ms', 'Miss', 'Mx', 'Dr', 'Prof', 'Sir', 'Dame', 'Lord', 'Lady',
+];
+const STREET_END = '(?![\\p{L}\\p{N}_])';
+const STREET_START = '(?<![\\p{L}\\p{N}_.,-])';
+
+const NUMBERED_ADDRESS_RE = new RegExp(
+  `${STREET_START}${HOUSE_PREFIX}(?:${STREET_WORD}[ \\t]+){1,3}(?:${[...CLEAR_STREET_TYPES, ...NUMBERED_STREET_TYPES].join('|')})${STREET_END}`,
+  'gu',
+);
+const STREET_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?:(?!(?:${NOT_STREET_START.join('|')})\\.?[ \\t])${STREET_WORD}[ \\t]+){1,2}(?:${CLEAR_STREET_TYPES.join('|')})${STREET_END}`,
+  'gu',
+);
+
+const ADDRESS_PARTS_RE = new RegExp(`^(${FLAT_PREFIX})?(${NUMBER_PREFIX})?(.+)$`, 'u');
+
+/** Split an address into its flat ("Flat 3, "), house number ("14 ") and street ("Orchard Close"). */
+export function splitAddress(value: string): { flat: string; number: string; street: string } {
+  const m = value.match(ADDRESS_PARTS_RE);
+  return { flat: m?.[1] ?? '', number: m?.[2] ?? '', street: m?.[3] ?? value };
+}
+
 export const DETECTORS: PatternDetector[] = [
   // ---- Secrets ----
   {
@@ -165,6 +209,8 @@ export const DETECTORS: PatternDetector[] = [
     regex: /\b(?:GIR ?0AA|[A-PR-UWYZ](?:\d[A-HJKPSTUW\d]?|[A-HK-Y]\d[ABEHMNPRV-Y\d]?) ?\d[ABD-HJLNP-UW-Z]{2})\b/g,
   },
   { type: 'NINO', name: 'uk-nino', regex: new RegExp(NINO, 'g') },
+  { type: 'ADDRESS', name: 'uk-numbered-address', regex: NUMBERED_ADDRESS_RE },
+  { type: 'ADDRESS', name: 'uk-street', regex: STREET_RE },
 
   // ---- Financial ----
   {

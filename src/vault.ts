@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { EntityType, VaultEntry } from './types.js';
 
-export const CASE_SENSITIVE_TYPES: ReadonlySet<EntityType> = new Set(['PERSON', 'PLACE', 'ORG', 'POSTCODE', 'NINO']);
+export const CASE_SENSITIVE_TYPES: ReadonlySet<EntityType> = new Set(['PERSON', 'PLACE', 'ORG', 'POSTCODE', 'ADDRESS', 'NINO']);
 
 const VAULT_NAME_RE = /^[\w.-]+$/;
 

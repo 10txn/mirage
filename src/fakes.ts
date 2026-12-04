@@ -150,6 +150,8 @@ export class FakeFactory {
           const inward = `${randomInt(10)}${pick([...letters])}${pick([...letters])}`;
           return `${area}${randomInt(1, 100)}${original.includes(' ') ? ' ' : ''}${inward}`;
         });
+      case 'ADDRESS':
+        return this.street(original);
       case 'CARD':
         return this.unique(() => {
           const len = original.replace(/\D/g, '').length;
@@ -191,6 +193,21 @@ export class FakeFactory {
     const words = original.split(/\s+/);
     if (words.length >= 2) return this.unique(() => `${pick(PLACE_PREFIXES)} ${name()}`);
     return this.unique(() => matchCase(original, name()));
+  }
+
+  /** "Orchard Close" → "Thornbury Close": an invented name, the same street type. */
+  private street(original: string): string {
+    const words = original.split(/[ \t]+/);
+    const type = words[words.length - 1];
+    return this.unique(() => matchCase(words.slice(0, -1).join(' '), pick(PLACE_START) + pick(PLACE_END)) + ' ' + type);
+  }
+
+  /**
+   * Put a house number or flat in front of an address that already has a fake: "14 " +
+   * "Thornbury Close" → "27 Thornbury Close". Every number keeps its length and letter suffix.
+   */
+  houseOnStreet(house: string, fakeStreet: string): string {
+    return this.unique(() => house.replace(/\d+/g, (n) => String(randomInt(1, 10)) + digits(n.length - 1)) + fakeStreet);
   }
 
   private org(original: string): string {

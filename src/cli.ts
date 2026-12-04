@@ -21,6 +21,7 @@ const TYPE_COLOURS: Record<EntityType, (s: string) => string> = {
   EMAIL: pc.magenta,
   PHONE: pc.magenta,
   POSTCODE: pc.green,
+  ADDRESS: pc.green,
   CARD: pc.red,
   IBAN: pc.red,
   ACCOUNT: pc.red,

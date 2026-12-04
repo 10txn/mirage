@@ -116,6 +116,7 @@ mirage vault clear               # start fresh
 |---|---|
 | `PERSON` `PLACE` `ORG` | names (incl. titles and possessives), towns incl. "X-on-Y", companies ending in Ltd/Labs/Group… |
 | `EMAIL` `PHONE` `POSTCODE` | UK mobiles and landlines, `+` international numbers, UK postcodes |
+| `ADDRESS` | UK street addresses: "14 Orchard Close", "Flat 3, 22b Baker Street", "Mill Lane". The fake keeps the house number's format and the street type ("27 Thornbury Close") |
 | `CARD` `IBAN` `ACCOUNT` `NINO` | Luhn-checked cards, mod-97-checked IBANs, sort codes and account numbers, NI numbers |
 | `SECRET` | OpenAI, Anthropic, Stripe, GitHub, AWS, Google, Slack and Discord keys, JWTs, private keys, `password=…` |
 | `IP` `HOST` | IPv4/IPv6, internal hostnames (`.local`, `.lan`, `.internal`, `.corp`) |
@@ -162,6 +163,7 @@ mirage **reduces** what you share. It does **not guarantee** that nothing person
 
 - Name detection is heuristic. Unusual names, nicknames and indirect clues ("my sister, the only GP in town") can slip past.
 - **Common-word names leak on their own.** A surname that is also an ordinary word, like Brown or Rose, is only redacted next to its first name ("John Brown") or after a title ("Mr Brown", "Dr. Brown"). On its own ("Brown said yes") it is left alone, so that "the brown fox" isn't touched. `mirage add` it if you need it covered everywhere.
+- **Addresses are matched by shape.** A street is caught as `<number> <Name> <street type>` ("14 Orchard Close", "7 Crown Court"). Without a house number it's only caught when the type is clearly a street (Road, Street, Lane, Avenue, Close, Drive…), so "Crown Court" alone and house names ("Rose Cottage") slip through. A person whose surname is a street type, like "Lois Lane", may be redacted as a street instead. The town and postcode on the next line are detected separately.
 - **Always skim the output**, or run `mirage scan` first, and `mirage add` anything it misses.
 - The vault (`~/.mirage/vaults/`) stores your real values in plain JSON with owner-only permissions. Treat it like any other sensitive file.
 
