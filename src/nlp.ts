@@ -45,7 +45,7 @@ export const DEFAULT_ALLOW = new Set(
     'Netflix', 'Uber', 'Airbnb', 'Tesla', 'Samsung', 'Nvidia', 'Intel', 'AMD', 'IBM',
     'Oracle', 'Salesforce', 'Shopify', 'Dropbox', 'Jira', 'Confluence', 'Trello', 'Asana',
     'Linear', 'Raycast', 'Hyprland', 'Wikipedia', 'BBC', 'NHS', 'HMRC', 'DVLA', 'Ofcom',
-    'Royal Mail', 'Monzo', 'Revolut', 'Starling', 'Barclays', 'HSBC', 'Lloyds', 'NatWest',
+    'Royal Mail', 'Bank of England', 'Monzo', 'Revolut', 'Starling', 'Barclays', 'HSBC', 'Lloyds', 'NatWest',
     'Santander', 'Visa', 'Mastercard', 'Amex', 'Tesco', 'Sainsbury', 'Asda', 'Aldi', 'Lidl',
     'Waitrose', 'Ocado', 'Deliveroo', 'Airtable', 'Zapier', 'Canva', 'Adobe', 'Photoshop',
     // Countries / regions
@@ -94,6 +94,19 @@ const ORG_RE = new RegExp(
   `(?<![\\p{L}\\p{N}_])(?:${CAP_WORD}\\s+){1,4}(?:${SUFFIXES.join('|')})\\.?(?![\\p{L}\\p{N}_])`,
   'gu',
 );
+/** "University of Warwick", "Royal College of Surgeons", "London School of Economics". */
+export const INSTITUTIONS = ['University', 'College', 'School', 'Bank', 'Institute', 'Academy'];
+const OF_ORG_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?:(?:Royal|National)[ \\t]+)?(?:${CAP_WORD}[ \\t]+)?(?:${INSTITUTIONS.join('|')})[ \\t]+of[ \\t]+(?:the[ \\t]+)?${CAP_WORD}(?:[ \\t]+${CAP_WORD}){0,2}(?![\\p{L}\\p{N}_])`,
+  'gu',
+);
+/** Drop a sentence-opening word ("Then", "Visited") from the front of an "X of Y" match. */
+function trimOrgLead(match: string): string {
+  const [first, ...rest] = match.split(/[ \t]+/);
+  if (INSTITUTIONS.includes(first) || first === 'Royal' || first === 'National') return match;
+  return notPartOfName(first) ? rest.join(' ') : match;
+}
+
 const HYPHEN_TOWN_RE =
   /(?<![\p{L}\p{N}_])\p{Lu}\p{L}+(?:-(?:on|upon|under|le|by|in|en|cum|super|next|juxta|sub|over|at|the|de|la|sur)-\p{Lu}?\p{L}+)+(?:-\p{L}+)*(?![\p{L}\p{N}_])/gu;
 
@@ -196,6 +209,7 @@ export function detectEntities(text: string, allow: ReadonlySet<string> = new Se
   };
 
   // Organisations first, so "Bluewater Analytics" is an ORG rather than a person.
+  for (const m of text.matchAll(OF_ORG_RE)) push('ORG', trimOrgLead(m[0]));
   for (const m of text.matchAll(ORG_RE)) push('ORG', m[0]);
   for (const raw of doc.organizations().out('array') as string[]) push('ORG', raw);
 

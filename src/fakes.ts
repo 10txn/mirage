@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { INSTITUTIONS } from './nlp.js';
 import type { EntityType } from './types.js';
 
 export const FIRST_NAMES = [
@@ -46,6 +47,10 @@ const ORG_END = [
 ];
 const LEGAL_SUFFIX_RE =
   /\s+(Ltd\.?|Limited|LLC|LLP|Inc\.?|plc|PLC|Corp\.?|Corporation|GmbH|Group|Holdings|University|College|School|Council|Hospital|Bank)$/;
+const OF_ORG_RE = new RegExp(
+  `^((?:Royal|National)\\s+)?(?:(\\p{Lu}[\\p{L}'&-]*)\\s+)?(${INSTITUTIONS.join('|')})\\s+of\\s+(.+)$`,
+  'u',
+);
 const INSTITUTION_SUFFIX = new Set(['University', 'College', 'School', 'Council', 'Hospital', 'Bank']);
 
 const SECRET_PREFIX_RE =
@@ -216,6 +221,15 @@ export class FakeFactory {
   }
 
   private org(original: string): string {
+    const of = original.match(OF_ORG_RE);
+    if (of) {
+      const [, generic = '', lead, institution, tail] = of;
+      const place = () => pick(PLACE_START) + pick(PLACE_END);
+      // "London School of Economics": the place is in front, the subject after "of" can stay.
+      if (lead) return this.unique(() => `${generic}${place()} ${institution} of ${tail}`);
+      // "University of Warwick", "University of the Arts": the name after "of" is replaced.
+      return this.unique(() => `${generic}${institution} of ${place()}`);
+    }
     const suffix = original.match(LEGAL_SUFFIX_RE)?.[1];
     if (suffix && INSTITUTION_SUFFIX.has(suffix)) return this.unique(() => `${pick(ORG_START)} ${suffix}`);
     if (suffix) return this.unique(() => `${pick(ORG_START)} ${pick(ORG_END)} ${suffix}`);

@@ -371,6 +371,38 @@ describe('emails built from names', () => {
   });
 });
 
+describe('"X of Y" organisations', () => {
+  const PLACE = '\\p{Lu}\\p{Ll}+';
+  const cases: Array<[string, string]> = [
+    ['University of Warwick', `^University of ${PLACE}$`],
+    ['College of Policing', `^College of ${PLACE}$`],
+    ['Royal College of Surgeons', `^Royal College of ${PLACE}$`],
+    ['Institute of Physics', `^Institute of ${PLACE}$`],
+    ['Bank of Scotland', `^Bank of ${PLACE}$`],
+    ['London School of Economics', `^${PLACE} School of Economics$`],
+  ];
+  for (const [org, shape] of cases) {
+    it(`keeps the shape of "${org}"`, () => {
+      const m = fresh();
+      const text = `I was at the ${org} for years.`;
+      expect(m.detect(text).map((d) => [d.type, d.value])).toContainEqual(['ORG', org]);
+      const r = m.redact(text);
+      const fake = m.vault.findOriginal(org)!.fake;
+      expect(fake).toMatch(new RegExp(shape, 'u'));
+      expect(r.text).toBe(`I was at the ${fake} for years.`);
+      expect(m.restore(r.text).text).toBe(text);
+    });
+  }
+
+  it('leaves the Bank of England alone', () => {
+    expect(found('Rates were set by the Bank of England.').size).toBe(0);
+  });
+
+  it('does not take in the word that starts the sentence', () => {
+    expect(found('Then University of Leeds called.').get('University of Leeds')).toBe('ORG');
+  });
+});
+
 describe('config', () => {
   it('redacts custom terms case-insensitively', () => {
     const m = fresh({ customTerms: [{ term: 'Project Falcon' }, { term: 'Zed', type: 'PERSON' }] });
