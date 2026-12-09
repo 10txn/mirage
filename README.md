@@ -110,6 +110,16 @@ mirage vault show                # list every mapping
 mirage vault clear               # start fresh
 ```
 
+### Encrypted vaults
+
+Vaults are encrypted on disk with AES-256-GCM. The key is created on first use and kept in your system keychain (macOS Keychain, libsecret's `secret-tool` on Linux, DPAPI on Windows), so the clipboard hotkeys keep working without a password prompt. Vaults from older versions of mirage are encrypted automatically the next time they're opened.
+
+- **No keychain** (for example a headless Linux box): the key goes in `~/.mirage/key`, readable only by you. Keep it out of backups and sync if your vaults go there.
+- **Passphrase:** set `MIRAGE_PASSPHRASE` and new saves use a key derived from it instead. Vaults saved that way need the same passphrase to open.
+- **Force a key store:** `MIRAGE_KEY_STORE=keychain` or `MIRAGE_KEY_STORE=file`.
+
+If the key is lost (the keychain entry or key file is deleted), the vaults it protected can't be opened. They only hold mappings for past conversations, so `mirage vault clear` and start again.
+
 ## What it detects
 
 | Type | Examples |
@@ -165,14 +175,14 @@ mirage **reduces** what you share. It does **not guarantee** that nothing person
 - **Common-word names leak on their own.** A surname that is also an ordinary word, like Brown or Rose, is only redacted next to its first name ("John Brown") or after a title ("Mr Brown", "Dr. Brown"). On its own ("Brown said yes") it is left alone, so that "the brown fox" isn't touched. `mirage add` it if you need it covered everywhere.
 - **Addresses are matched by shape.** A street is caught as `<number> <Name> <street type>` ("14 Orchard Close", "7 Crown Court"). Without a house number it's only caught when the type is clearly a street (Road, Street, Lane, Avenue, Close, Drive…), so "Crown Court" alone and house names ("Rose Cottage") slip through. A person whose surname is a street type, like "Lois Lane", may be redacted as a street instead. The town and postcode on the next line are detected separately.
 - **Always skim the output**, or run `mirage scan` first, and `mirage add` anything it misses.
-- The vault (`~/.mirage/vaults/`) stores your real values in plain JSON with owner-only permissions. Treat it like any other sensitive file.
+- The vault (`~/.mirage/vaults/`) stores your real values encrypted, but anything running as you can ask the keychain for the key. It protects vaults that are copied, backed up or synced, not against malware on your machine.
 
 ## Roadmap
 
 - [ ] On-device ML model for better name detection
 - [ ] macOS menu bar app with global hotkeys
 - [ ] Browser extension that redacts as you type into ChatGPT / Claude
-- [ ] Encrypted vaults
+- [x] Encrypted vaults
 - [ ] Phone, postcode and ID formats for more countries
 
 ## Contributing

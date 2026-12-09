@@ -1,15 +1,15 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { ensurePrivateDir, mirageHome, writePrivateFile } from './files.js';
+import { KEY_SOURCES, keyForReading, keyForWriting, type KeySource } from './keystore.js';
 import type { EntityType, VaultEntry } from './types.js';
+
+export { ensurePrivateDir, mirageHome, writePrivateFile } from './files.js';
 
 export const CASE_SENSITIVE_TYPES: ReadonlySet<EntityType> = new Set(['PERSON', 'PLACE', 'ORG', 'POSTCODE', 'ADDRESS', 'NINO']);
 
 const VAULT_NAME_RE = /^[\w.-]+$/;
-
-export function mirageHome(): string {
-  return process.env.MIRAGE_HOME || join(homedir(), '.mirage');
-}
 
 export function vaultDir(): string {
   return join(mirageHome(), 'vaults');
@@ -26,29 +26,64 @@ export function vaultPath(name: string): string {
   return join(vaultDir(), `${validateVaultName(name)}.json`);
 }
 
-/** Create a directory (and parents) readable only by the current user. */
-export function ensurePrivateDir(dir: string): void {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  try {
-    chmodSync(dir, 0o700);
-  } catch {
-    // Not fatal on filesystems that ignore permissions.
-  }
+/** Version 1: plain JSON, from before vaults were encrypted. Migrated on load. */
+interface PlainVaultFile {
+  version?: 1;
+  entries?: VaultEntry[];
 }
 
-/** Write a file readable only by the current user. */
-export function writePrivateFile(file: string, data: string): void {
-  writeFileSync(file, data, { mode: 0o600 });
-  try {
-    chmodSync(file, 0o600);
-  } catch {
-    // Not fatal on filesystems that ignore permissions.
-  }
+/** Version 2: the entries encrypted with AES-256-GCM. */
+interface EncryptedVaultFile {
+  version: 2;
+  cipher: 'aes-256-gcm';
+  key: KeySource;
+  salt?: string;
+  iv: string;
+  tag: string;
+  data: string;
 }
 
-interface VaultFile {
-  version: 1;
-  entries: VaultEntry[];
+const CIPHER = 'aes-256-gcm';
+
+/** Binds the header to the ciphertext, so changing the key source or salt fails authentication. */
+function additionalData(key: KeySource, salt?: string): Buffer {
+  return Buffer.from(`mirage-vault:2:${key}:${salt ?? ''}`, 'utf8');
+}
+
+function encrypt(entries: VaultEntry[]): EncryptedVaultFile {
+  const { source, key, salt } = keyForWriting();
+  const saltText = salt?.toString('base64');
+  const iv = randomBytes(12);
+  const cipher = createCipheriv(CIPHER, key, iv);
+  cipher.setAAD(additionalData(source, saltText));
+  const data = Buffer.concat([cipher.update(JSON.stringify({ entries }), 'utf8'), cipher.final()]);
+  return {
+    version: 2,
+    cipher: CIPHER,
+    key: source,
+    ...(saltText ? { salt: saltText } : {}),
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: data.toString('base64'),
+  };
+}
+
+function decrypt(file: EncryptedVaultFile, name: string): VaultEntry[] {
+  if (file.cipher !== CIPHER || !KEY_SOURCES.includes(file.key)) {
+    throw new Error(`Vault "${name}" uses an unsupported format.`);
+  }
+  const key = keyForReading(file.key, file.salt ? Buffer.from(file.salt, 'base64') : undefined);
+  try {
+    const decipher = createDecipheriv(CIPHER, key, Buffer.from(file.iv, 'base64'));
+    decipher.setAAD(additionalData(file.key, file.salt));
+    decipher.setAuthTag(Buffer.from(file.tag, 'base64'));
+    const text = Buffer.concat([decipher.update(Buffer.from(file.data, 'base64')), decipher.final()]).toString('utf8');
+    const data = JSON.parse(text) as { entries?: VaultEntry[] };
+    return Array.isArray(data.entries) ? data.entries : [];
+  } catch {
+    const hint = file.key === 'passphrase' ? ' Check MIRAGE_PASSPHRASE.' : '';
+    throw new Error(`Could not decrypt vault "${name}": the key is wrong or the file was changed.${hint}`);
+  }
 }
 
 /** Maps real values to fakes for one conversation. */
@@ -66,17 +101,23 @@ export class Vault {
   static load(name = 'default'): Vault {
     const vault = new Vault(name);
     const file = vaultPath(name);
-    if (existsSync(file)) {
-      const data = JSON.parse(readFileSync(file, 'utf8')) as Partial<VaultFile>;
+    if (!existsSync(file)) return vault;
+    const data = JSON.parse(readFileSync(file, 'utf8')) as PlainVaultFile | EncryptedVaultFile;
+    if (data.version === 2) {
+      vault.entries = decrypt(data, name);
+    } else if (data.version === undefined || data.version === 1) {
+      // A plain vault from an older mirage: encrypt it now.
       vault.entries = Array.isArray(data.entries) ? data.entries : [];
+      vault.save();
+    } else {
+      throw new Error(`Vault "${name}" was written by a newer version of mirage.`);
     }
     return vault;
   }
 
   save(): void {
     ensurePrivateDir(vaultDir());
-    const data: VaultFile = { version: 1, entries: this.entries };
-    writePrivateFile(this.path, JSON.stringify(data, null, 2) + '\n');
+    writePrivateFile(this.path, JSON.stringify(encrypt(this.entries), null, 2) + '\n');
   }
 
   static list(): string[] {

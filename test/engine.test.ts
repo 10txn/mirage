@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Mirage } from '../src/engine.js';
 import { FIRST_NAMES, SURNAMES } from '../src/fakes.js';
+import { clearKeyCache } from '../src/keystore.js';
 import { luhnValid } from '../src/patterns.js';
 import type { Detection, EntityType, MirageConfig } from '../src/types.js';
 import { Vault } from '../src/vault.js';
@@ -475,26 +476,41 @@ describe('fakes are safe', () => {
   });
 });
 
-describe('vault persistence', () => {
-  let home: string;
-  const prev = process.env.MIRAGE_HOME;
+/** Point mirage at a temporary home that uses a key file, never the real keychain. */
+function useTempHome(): () => string {
+  let home = '';
+  const keys = ['MIRAGE_HOME', 'MIRAGE_KEY_STORE', 'MIRAGE_PASSPHRASE'] as const;
+  const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   beforeAll(() => {
     home = mkdtempSync(join(tmpdir(), 'mirage-test-'));
     process.env.MIRAGE_HOME = home;
+    process.env.MIRAGE_KEY_STORE = 'file';
+    delete process.env.MIRAGE_PASSPHRASE;
+    clearKeyCache();
   });
   afterAll(() => {
-    if (prev === undefined) delete process.env.MIRAGE_HOME;
-    else process.env.MIRAGE_HOME = prev;
+    for (const k of keys) {
+      if (prev[k] === undefined) delete process.env[k];
+      else process.env[k] = prev[k];
+    }
+    clearKeyCache();
     rmSync(home, { recursive: true, force: true });
   });
+  return () => home;
+}
+
+describe('vault persistence', () => {
+  const tempHome = useTempHome();
 
   it('saves and reloads', () => {
     const m = new Mirage({ vault: 'chat-1' });
     const r = m.redact('Ask Priya Patel at priya@bluewater.co.uk.');
     m.save();
+    const home = tempHome();
     const file = join(home, 'vaults', 'chat-1.json');
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(statSync(join(home, 'vaults')).mode & 0o777).toBe(0o700);
+    expect(statSync(join(home, 'key')).mode & 0o777).toBe(0o600);
 
     const again = new Mirage({ vault: 'chat-1' });
     expect(again.vault.entries).toEqual(m.vault.entries);
@@ -511,5 +527,98 @@ describe('vault persistence', () => {
       expect(() => new Vault(bad), bad).toThrow(/Invalid vault name/);
     }
     expect(() => new Vault('chat-2024.v1_ok')).not.toThrow();
+  });
+});
+
+describe('encrypted vaults', () => {
+  const tempHome = useTempHome();
+  const vaultFile = (name: string) => join(tempHome(), 'vaults', `${name}.json`);
+
+  function saveSample(name: string): Vault {
+    const v = new Vault(name);
+    v.add({ type: 'PERSON', original: 'Priya Patel', fake: 'Sarah Jones' });
+    v.add({ type: 'EMAIL', original: 'priya@bluewater.co.uk', fake: 'sarah@example.com' });
+    v.save();
+    return v;
+  }
+
+  it('stores no real values in the file', () => {
+    saveSample('secret');
+    const text = readFileSync(vaultFile('secret'), 'utf8');
+    expect(text).not.toMatch(/Priya|bluewater|Sarah|example\.com/);
+    const data = JSON.parse(text);
+    expect(data).toMatchObject({ version: 2, cipher: 'aes-256-gcm', key: 'file' });
+    expect(Vault.load('secret').entries.map((e) => e.original)).toEqual(['Priya Patel', 'priya@bluewater.co.uk']);
+  });
+
+  it('uses a fresh IV on every save', () => {
+    const v = saveSample('ivs');
+    const first = JSON.parse(readFileSync(vaultFile('ivs'), 'utf8')).iv;
+    v.save();
+    expect(JSON.parse(readFileSync(vaultFile('ivs'), 'utf8')).iv).not.toBe(first);
+  });
+
+  it('migrates a plain vault to an encrypted one on load', () => {
+    mkdirSync(join(tempHome(), 'vaults'), { recursive: true });
+    const entries = [{ type: 'PERSON', original: 'John Brown', fake: 'Tom Green', caseSensitive: true, direction: 'both' }];
+    writeFileSync(vaultFile('old'), JSON.stringify({ version: 1, entries }));
+    expect(Vault.load('old').entries).toEqual(entries);
+    const text = readFileSync(vaultFile('old'), 'utf8');
+    expect(JSON.parse(text).version).toBe(2);
+    expect(text).not.toContain('John Brown');
+    expect(Vault.load('old').entries).toEqual(entries);
+  });
+
+  it('refuses a vault that was tampered with', () => {
+    saveSample('tampered');
+    const data = JSON.parse(readFileSync(vaultFile('tampered'), 'utf8'));
+    const bytes = Buffer.from(data.data, 'base64');
+    bytes[0] ^= 1;
+    data.data = bytes.toString('base64');
+    writeFileSync(vaultFile('tampered'), JSON.stringify(data));
+    expect(() => Vault.load('tampered')).toThrow(/Could not decrypt vault "tampered"/);
+  });
+
+  it('refuses a vault whose key source was changed', () => {
+    saveSample('relabelled');
+    const data = JSON.parse(readFileSync(vaultFile('relabelled'), 'utf8'));
+    data.key = 'keychain';
+    writeFileSync(vaultFile('relabelled'), JSON.stringify(data));
+    clearKeyCache();
+    expect(() => Vault.load('relabelled')).toThrow();
+  });
+
+  it('refuses to read without the key file', () => {
+    saveSample('nokey');
+    rmSync(join(tempHome(), 'key'));
+    clearKeyCache();
+    expect(() => Vault.load('nokey')).toThrow(/key file .* is missing/);
+  });
+
+  it('uses MIRAGE_PASSPHRASE when it is set', () => {
+    process.env.MIRAGE_PASSPHRASE = 'correct horse battery staple';
+    try {
+      saveSample('pass');
+      expect(JSON.parse(readFileSync(vaultFile('pass'), 'utf8'))).toMatchObject({ key: 'passphrase' });
+      clearKeyCache();
+      expect(Vault.load('pass').entries).toHaveLength(2);
+
+      process.env.MIRAGE_PASSPHRASE = 'wrong';
+      clearKeyCache();
+      expect(() => Vault.load('pass')).toThrow(/Check MIRAGE_PASSPHRASE/);
+
+      delete process.env.MIRAGE_PASSPHRASE;
+      clearKeyCache();
+      expect(() => Vault.load('pass')).toThrow(/Set MIRAGE_PASSPHRASE/);
+    } finally {
+      delete process.env.MIRAGE_PASSPHRASE;
+      clearKeyCache();
+    }
+  });
+
+  it('rejects vaults from a newer mirage', () => {
+    mkdirSync(join(tempHome(), 'vaults'), { recursive: true });
+    writeFileSync(vaultFile('future'), JSON.stringify({ version: 3 }));
+    expect(() => Vault.load('future')).toThrow(/newer version/);
   });
 });
