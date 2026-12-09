@@ -1,6 +1,6 @@
 {
   "name": "mirage-redact",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Mirage, use ai without leaking your real details. Local only redaction",
   "repository": { "type": "git", "url": "git+https://github.com/10txn/mirage.git" },
   "homepage": "https://github.com/10txn/mirage#readme",
