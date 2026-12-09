@@ -10,6 +10,8 @@ export const ENTITY_TYPES = [
   'IBAN',
   'ACCOUNT',
   'NINO',
+  'SSN',
+  'NATIONAL_ID',
   'IP',
   'HOST',
   'SECRET',
@@ -58,8 +60,19 @@ export interface CustomTerm {
   type?: EntityType;
 }
 
+/** Groups of country-specific detectors. */
+export const REGIONS = ['uk', 'us', 'eu'] as const;
+
+export type Region = (typeof REGIONS)[number];
+
+export function isRegion(value: string): value is Region {
+  return (REGIONS as readonly string[]).includes(value);
+}
+
 export interface MirageConfig {
   customTerms: CustomTerm[];
   allow: string[];
   disable: EntityType[];
+  /** Country formats to detect. Undefined means all of them. */
+  regions?: Region[];
 }

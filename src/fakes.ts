@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { fakeNationalId, fakeSsn, fakeUsPhone, fakeZip } from './ids.js';
 import { INSTITUTIONS } from './nlp.js';
 import type { EntityType } from './types.js';
 
@@ -55,6 +56,9 @@ const INSTITUTION_SUFFIX = new Set(['University', 'College', 'School', 'Council'
 
 const SECRET_PREFIX_RE =
   /^(?:(?:sk|rk|pk)_(?:live|test)_|sk-ant-(?:api\d+-)?|sk-proj-|sk-|gh[pousr]_|github_pat_|AKIA|ASIA|AIza|xox[abprs]-|eyJ)/;
+
+/** A North American number: "+1 415 555 2671" or "(415) 555-2671". */
+const US_PHONE_RE = /^(?:\+1[\s.-]?\(?[2-9]\d{2}|\([2-9]\d{2}\)|[2-9]\d{2}[\s.-][2-9]\d{2}[\s.-]\d{4}$)/;
 
 export function pick<T>(list: readonly T[]): T {
   return list[randomInt(list.length)];
@@ -149,6 +153,7 @@ export class FakeFactory {
       case 'PHONE':
         return this.phone(original);
       case 'POSTCODE':
+        if (/^\d{5}(?:-\d{4})?$/.test(original)) return this.unique(() => fakeZip(original));
         return this.unique(() => {
           const area = pick(['QX', 'QZ', 'XQ', 'XZ']);
           const letters = 'ABDEFGHJLNPQRSTUWXYZ';
@@ -177,6 +182,10 @@ export class FakeFactory {
           const suffix = pick(['A', 'B', 'C', 'D']);
           return spaced ? `QQ ${d.join(' ')} ${suffix}` : `QQ${d.join('')}${suffix}`;
         });
+      case 'SSN':
+        return this.unique(() => fakeSsn(original));
+      case 'NATIONAL_ID':
+        return this.unique(() => fakeNationalId(original));
       case 'IP':
         if (original.includes(':')) {
           return this.unique(() => `2001:db8::${randomInt(1, 0xffff).toString(16)}`);
@@ -238,6 +247,7 @@ export class FakeFactory {
 
   private phone(original: string): string {
     const trimmed = original.trim();
+    if (US_PHONE_RE.test(trimmed)) return this.unique(() => fakeUsPhone(original));
     const intl = trimmed.startsWith('+');
     const national = intl
       ? trimmed.startsWith('+44')

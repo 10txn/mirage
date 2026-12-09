@@ -1,8 +1,11 @@
-import type { EntityType } from './types.js';
+import { bsnValid, dniValid, itinValid, nirValid, ppsnValid, ssnValid, steuerIdValid } from './ids.js';
+import { REGIONS, type EntityType, type Region } from './types.js';
 
 export interface PatternDetector {
   type: EntityType;
   name: string;
+  /** Only runs when this region is enabled. Detectors without one always run. */
+  region?: Region;
   /** Must have the global flag. */
   regex: RegExp;
   /** Capture group holding the sensitive value (default: whole match). */
@@ -96,6 +99,21 @@ const IPV6 =
 const NINO =
   '\\b(?!BG|GB|NK|KN|TN|NT|ZZ|QQ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\\d{2} ?\\d{2} ?\\d{2} ?[A-D]\\b';
 
+/** Separators allowed between a label and its value: "SSN: ", "BSN is ", "Steuer-ID #". */
+const LABEL_GAP = '(?:[\\s:.#=-]|\\b(?:is|was|ist|es|est)\\b)*';
+
+const US_STATES = [
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME',
+  'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI',
+  'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'PR',
+  'Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut', 'Delaware', 'Florida', 'Georgia',
+  'Hawaii', 'Idaho', 'Illinois', 'Indiana', 'Iowa', 'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Maryland',
+  'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi', 'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire',
+  'New Jersey', 'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma', 'Oregon', 'Pennsylvania',
+  'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas', 'Utah', 'Vermont', 'Virginia', 'Washington',
+  'West Virginia', 'Wisconsin', 'Wyoming', 'Puerto Rico',
+];
+
 // ---- Street addresses ----
 
 /** Street types that are rarely anything else, so a street needs no house number ("Mill Lane"). */
@@ -184,6 +202,7 @@ export const DETECTORS: PatternDetector[] = [
   {
     type: 'PHONE',
     name: 'uk-phone',
+    region: 'uk',
     // 07…, 01…, 02… or +44 (0)…, then digits with optional single spaces/dashes.
     regex: /(?<![\d+])(?:\+44\s?(?:\(0\)\s?)?|0)[127](?:[\s-]?\d){8,9}(?![\d])/g,
     validate: (v) => {
@@ -191,6 +210,13 @@ export const DETECTORS: PatternDetector[] = [
       const national = '0' + (v.trim().startsWith('+') ? d.slice(2) : d).replace(/^0+/, '');
       return national.length >= 10 && national.length <= 11;
     },
+  },
+  {
+    type: 'PHONE',
+    name: 'us-phone',
+    region: 'us',
+    // (415) 555-2671, 415-555-2671, 415.555.2671, +1 415 555 2671. Bare digit runs are left alone.
+    regex: /(?<![\w+])(?:\+1[\s.-]?)?(?:\([2-9]\d{2}\)\s?|[2-9]\d{2}[\s.-])[2-9]\d{2}[\s.-]\d{4}(?![\w-])/g,
   },
   {
     type: 'PHONE',
@@ -206,11 +232,88 @@ export const DETECTORS: PatternDetector[] = [
   {
     type: 'POSTCODE',
     name: 'uk-postcode',
+    region: 'uk',
     regex: /\b(?:GIR ?0AA|[A-PR-UWYZ](?:\d[A-HJKPSTUW\d]?|[A-HK-Y]\d[ABEHMNPRV-Y\d]?) ?\d[ABD-HJLNP-UW-Z]{2})\b/g,
   },
-  { type: 'NINO', name: 'uk-nino', regex: new RegExp(NINO, 'g') },
+  { type: 'NINO', name: 'uk-nino', region: 'uk', regex: new RegExp(NINO, 'g') },
   { type: 'ADDRESS', name: 'uk-numbered-address', regex: NUMBERED_ADDRESS_RE },
   { type: 'ADDRESS', name: 'uk-street', regex: STREET_RE },
+
+  // ---- US identifiers ----
+  {
+    type: 'SSN',
+    name: 'us-ssn-labelled',
+    region: 'us',
+    regex: new RegExp(`\\b(?:SSN|SSN#|social security(?: number| no\\.?| #)?|ITIN|TIN)${LABEL_GAP}(\\d{3}[- ]?\\d{2}[- ]?\\d{4})(?![\\d-])`, 'gi'),
+    group: 1,
+    validate: (v) => ssnValid(v) || itinValid(v),
+  },
+  {
+    type: 'SSN',
+    name: 'us-ssn',
+    region: 'us',
+    regex: /(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/g,
+    validate: (v) => ssnValid(v) || itinValid(v),
+  },
+  {
+    type: 'POSTCODE',
+    name: 'us-zip',
+    region: 'us',
+    // Only after a state, so ordinary five-digit numbers are left alone: "Austin, TX 78701".
+    regex: new RegExp(`(?<![\\p{L}])(?:${US_STATES.join('|')}),?[ \\t]+(\\d{5}(?:-\\d{4})?)(?![\\d-])`, 'gu'),
+    group: 1,
+  },
+
+  // ---- EU national IDs ----
+  {
+    type: 'NATIONAL_ID',
+    name: 'fr-nir',
+    region: 'eu',
+    regex: /(?<![\w-])[12] ?\d{2} ?\d{2} ?(?:\d{2}|2[AB]) ?\d{3} ?\d{3} ?\d{2}(?![\w-])/gi,
+    validate: nirValid,
+  },
+  {
+    type: 'NATIONAL_ID',
+    name: 'de-steuer-id-labelled',
+    region: 'eu',
+    regex: new RegExp(
+      `\\b(?:Steuer-?ID|Steuer-?IdNr\\.?|Steueridentifikationsnummer|Identifikationsnummer|IdNr\\.?)${LABEL_GAP}(\\d{2} ?\\d{3} ?\\d{3} ?\\d{3})(?!\\d)`,
+      'gi',
+    ),
+    group: 1,
+    validate: steuerIdValid,
+  },
+  {
+    type: 'NATIONAL_ID',
+    name: 'de-steuer-id',
+    region: 'eu',
+    // Unlabelled, only in the spaced form printed on letters: "65 929 970 489".
+    regex: /(?<![\d.,-] ?)[1-9]\d \d{3} \d{3} \d{3}(?! ?\d|[.,-]\d)/g,
+    validate: steuerIdValid,
+  },
+  {
+    type: 'NATIONAL_ID',
+    name: 'es-dni-nie',
+    region: 'eu',
+    regex: /(?<![\w-])(?:\d{8}|[XYZ]\d{7})-?[A-Z](?![\w-])/gi,
+    validate: dniValid,
+  },
+  {
+    type: 'NATIONAL_ID',
+    name: 'nl-bsn',
+    region: 'eu',
+    // A random nine-digit number passes the BSN check one time in eleven, so a label is required.
+    regex: new RegExp(`\\b(?:BSN|burgerservicenummer|sofinummer)${LABEL_GAP}(\\d{3}[. ]?\\d{3}[. ]?\\d{3})(?![\\d.])`, 'gi'),
+    group: 1,
+    validate: bsnValid,
+  },
+  {
+    type: 'NATIONAL_ID',
+    name: 'ie-ppsn',
+    region: 'eu',
+    regex: /(?<![\w-])\d{7} ?[A-W][A-IW]?(?![\w-])/gi,
+    validate: ppsnValid,
+  },
 
   // ---- Financial ----
   {
@@ -228,6 +331,7 @@ export const DETECTORS: PatternDetector[] = [
   {
     type: 'ACCOUNT',
     name: 'sort-code',
+    region: 'uk',
     regex: /\bsort[\s-]?code\b(?:[\s:.#=-]|\b(?:is|was|of)\b)*(\d{2}-\d{2}-\d{2})\b/gi,
     group: 1,
   },
@@ -265,13 +369,18 @@ export const DETECTORS: PatternDetector[] = [
  * favour of the detector listed first, so a secret that contains digits never
  * also shows up as a card number.
  */
-export function detectPatterns(text: string, disabled: ReadonlySet<EntityType> = new Set()): PatternMatch[] {
+export function detectPatterns(
+  text: string,
+  disabled: ReadonlySet<EntityType> = new Set(),
+  regions: readonly Region[] = REGIONS,
+): PatternMatch[] {
   const claimed: Array<[number, number]> = [];
   const overlaps = (start: number, end: number) => claimed.some(([s, e]) => start < e && end > s);
   const out: PatternMatch[] = [];
 
   for (const det of DETECTORS) {
     if (disabled.has(det.type)) continue;
+    if (det.region && !regions.includes(det.region)) continue;
     det.regex.lastIndex = 0;
     for (const m of text.matchAll(det.regex)) {
       const value = det.group ? m[det.group] : m[0];

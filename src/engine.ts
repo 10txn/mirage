@@ -124,7 +124,7 @@ export class Mirage {
       }
     }
 
-    const patterns = detectPatterns(text, disabled).map(trimStreetLead);
+    const patterns = detectPatterns(text, disabled, this.config.regions).map(trimStreetLead);
     for (const m of patterns) raw.push({ type: m.type, value: m.value, source: 'pattern' });
 
     if (NLP_TYPES.some((t) => !disabled.has(t))) {

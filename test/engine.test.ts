@@ -2,8 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mergeConfigs } from '../src/config.js';
 import { Mirage } from '../src/engine.js';
 import { FIRST_NAMES, SURNAMES } from '../src/fakes.js';
+import { bsnValid, dniValid, itinValid, nirValid, ppsnValid, ssnValid, steuerIdValid } from '../src/ids.js';
 import { clearKeyCache } from '../src/keystore.js';
 import { luhnValid } from '../src/patterns.js';
 import type { Detection, EntityType, MirageConfig } from '../src/types.js';
@@ -620,5 +622,127 @@ describe('encrypted vaults', () => {
     mkdirSync(join(tempHome(), 'vaults'), { recursive: true });
     writeFileSync(vaultFile('future'), JSON.stringify({ version: 3 }));
     expect(() => Vault.load('future')).toThrow(/newer version/);
+  });
+});
+
+describe('US formats', () => {
+  it.each([
+    ['SSN', 'SSN: 123-45-6789', '123-45-6789'],
+    ['SSN', 'my social security number is 123 45 6789', '123 45 6789'],
+    ['SSN', 'SSN 123456789', '123456789'],
+    ['SSN', 'ITIN 912-70-1234', '912-70-1234'],
+    ['SSN', 'ref 078-05-1120 on file', '078-05-1120'],
+    ['POSTCODE', '500 Congress Ave, Austin, TX 78701', '78701'],
+    ['POSTCODE', 'San Francisco, California 94105-1234', '94105-1234'],
+    ['PHONE', 'call (415) 555-2671', '(415) 555-2671'],
+    ['PHONE', 'call 415-555-2671', '415-555-2671'],
+    ['PHONE', 'call 415.555.2671', '415.555.2671'],
+    ['PHONE', 'call +1 (212) 555-0199 now', '+1 (212) 555-0199'],
+  ])('detects %s in "%s"', (type, text, value) => {
+    expect(found(text).get(value)).toBe(type);
+  });
+
+  it('rejects SSNs that are never issued', () => {
+    for (const bad of ['000-12-3456', '666-12-3456', '900-12-3456', '123-00-4567', '123-45-0000', '912-93-1234']) {
+      expect(found(`SSN: ${bad}`).size, bad).toBe(0);
+    }
+  });
+
+  it('leaves bare numbers and unlabelled ZIPs alone', () => {
+    expect(found('Order 78701 shipped, invoice 123456789, ext 4155552671.').size).toBe(0);
+  });
+
+  it('uses SSN area 666, ITIN group 93, ZIP 000xx and 555-01xx phones', () => {
+    for (let i = 0; i < 20; i++) {
+      const m = fresh();
+      const r = m.redact('SSN 123-45-6789, ITIN 912-70-1234, Austin, TX 78701-1234, call (415) 555-2671.');
+      const fake = (o: string) => m.vault.entries.find((e) => e.original === o)!.fake;
+      expect(fake('123-45-6789')).toMatch(/^666-\d{2}-\d{4}$/);
+      expect(fake('912-70-1234')).toMatch(/^9\d{2}-93-\d{4}$/);
+      expect(fake('78701-1234')).toMatch(/^000\d{2}-\d{4}$/);
+      expect(fake('(415) 555-2671')).toMatch(/^\(\d{3}\) 555-01\d{2}$/);
+      for (const f of [fake('123-45-6789'), fake('912-70-1234')]) expect(ssnValid(f) || itinValid(f)).toBe(false);
+      expect(m.restore(r.text).text).toBe('SSN 123-45-6789, ITIN 912-70-1234, Austin, TX 78701-1234, call (415) 555-2671.');
+    }
+  });
+});
+
+describe('EU national IDs', () => {
+  const IDS = [
+    ['DE Steuer-ID (labelled)', 'Steuer-ID: 65929970489', '65929970489', steuerIdValid],
+    ['DE Steuer-ID (spaced)', 'meine Nummer 86 095 742 719 bitte', '86 095 742 719', steuerIdValid],
+    ['FR NIR', 'NIR 1 85 05 78 006 084 91', '1 85 05 78 006 084 91', nirValid],
+    ['FR NIR (Corsica)', 'NIR 185052A00400181', '185052A00400181', nirValid],
+    ['ES DNI', 'DNI 12345678Z', '12345678Z', dniValid],
+    ['ES NIE', 'NIE X1234567L', 'X1234567L', dniValid],
+    ['NL BSN', 'mijn BSN is 111222333', '111222333', bsnValid],
+    ['IE PPSN', 'PPS 1234567T', '1234567T', ppsnValid],
+    ['IE PPSN (two letters)', 'PPSN 1234567FA', '1234567FA', ppsnValid],
+  ] as const;
+
+  it.each(IDS)('detects %s', (_, text, value) => {
+    expect(found(text).get(value)).toBe('NATIONAL_ID');
+  });
+
+  it('rejects IDs with a wrong check digit or letter', () => {
+    const text = 'Steuer-ID 65929970488, 1 85 05 78 006 084 92, 12345678A, X1234567M, BSN 111222334, 1234567A';
+    expect([...found(text).values()]).not.toContain('NATIONAL_ID');
+  });
+
+  it('needs a label before a BSN', () => {
+    expect(found('reference 111222333').size).toBe(0);
+  });
+
+  it('leaves longer spaced numbers alone', () => {
+    expect(found('total 1 86 095 742 719 and 86 095 742 719 5').size).toBe(0);
+  });
+
+  it('makes fakes with a wrong check character, in the same layout', () => {
+    for (let i = 0; i < 20; i++) {
+      for (const [name, text, value, valid] of IDS) {
+        const m = fresh();
+        const r = m.redact(text);
+        const fake = m.vault.entries.find((e) => e.original === value)!.fake;
+        expect(valid(fake), `${name}: ${fake}`).toBe(false);
+        expect(fake.replace(/[0-9A-Z]/gi, 'x'), name).toBe(value.replace(/[0-9A-Z]/gi, 'x'));
+        expect(m.restore(r.text).text).toBe(text);
+      }
+    }
+  });
+});
+
+describe('regions', () => {
+  const text = 'Call 07911 123456 or (415) 555-2671. SSN 123-45-6789, DNI 12345678Z, NI AB 12 34 56 C.';
+
+  it('detects every region by default', () => {
+    const f = found(text);
+    expect(f.get('07911 123456')).toBe('PHONE');
+    expect(f.get('(415) 555-2671')).toBe('PHONE');
+    expect(f.get('123-45-6789')).toBe('SSN');
+    expect(f.get('12345678Z')).toBe('NATIONAL_ID');
+    expect(f.get('AB 12 34 56 C')).toBe('NINO');
+  });
+
+  it('only runs the chosen regions', () => {
+    const f = found(text, { regions: ['uk'] });
+    expect(f.get('07911 123456')).toBe('PHONE');
+    expect(f.get('AB 12 34 56 C')).toBe('NINO');
+    expect(f.has('(415) 555-2671')).toBe(false);
+    expect(f.has('123-45-6789')).toBe(false);
+    expect(f.has('12345678Z')).toBe(false);
+
+    const us = found(text, { regions: ['us'] });
+    expect(us.has('07911 123456')).toBe(false);
+    expect(us.get('123-45-6789')).toBe('SSN');
+  });
+
+  it('keeps region-free detectors on', () => {
+    expect(found('mail a.b@bluewater.co.uk', { regions: [] }).get('a.b@bluewater.co.uk')).toBe('EMAIL');
+  });
+
+  it('lets a later config replace the regions', () => {
+    expect(mergeConfigs({ regions: ['uk', 'us'] }, { regions: ['eu'] }).regions).toEqual(['eu']);
+    expect(mergeConfigs({ regions: ['uk'] }, {}).regions).toEqual(['uk']);
+    expect(mergeConfigs({}, {}).regions).toBeUndefined();
   });
 });

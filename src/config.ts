@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isEntityType, type EntityType, type MirageConfig } from './types.js';
+import { isEntityType, isRegion, type EntityType, type MirageConfig } from './types.js';
 import { ensurePrivateDir, mirageHome, writePrivateFile } from './vault.js';
 
 export function emptyConfig(): MirageConfig {
@@ -32,6 +32,11 @@ function normalise(raw: unknown): MirageConfig {
   }
   if (Array.isArray(r.allow)) cfg.allow = r.allow.filter((a): a is string => typeof a === 'string' && !!a.trim());
   if (Array.isArray(r.disable)) cfg.disable = r.disable.filter((d): d is EntityType => typeof d === 'string' && isEntityType(d));
+  if (Array.isArray(r.regions)) {
+    const bad = r.regions.filter((g) => typeof g !== 'string' || !isRegion(g.toLowerCase()));
+    if (bad.length) throw new Error(`Unknown region ${JSON.stringify(bad[0])}: use "uk", "us" or "eu"`);
+    cfg.regions = [...new Set((r.regions as string[]).map((g) => g.toLowerCase()))].filter(isRegion);
+  }
   return cfg;
 }
 
@@ -50,6 +55,8 @@ export function mergeConfigs(...configs: Partial<MirageConfig>[]): MirageConfig 
     out.customTerms.push(...(c.customTerms ?? []));
     out.allow.push(...(c.allow ?? []));
     out.disable.push(...(c.disable ?? []));
+    // Regions narrow detection, so a later config (./.mirage.json) replaces an earlier one.
+    if (c.regions) out.regions = [...c.regions];
   }
   out.disable = [...new Set(out.disable)];
   out.allow = [...new Set(out.allow)];

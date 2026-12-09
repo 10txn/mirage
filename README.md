@@ -95,9 +95,12 @@ Or drop a `.mirage.json` into a project:
 {
   "customTerms": [{ "term": "Project Falcon", "type": "ORG" }],
   "allow": ["Leeds"],
-  "disable": ["IP"]
+  "disable": ["IP"],
+  "regions": ["uk", "eu"]
 }
 ```
+
+`regions` picks which countries' formats to look for: `uk` (phones, postcodes, NI numbers, sort codes), `us` (phones, SSNs/ITINs, ZIP codes) and `eu` (national IDs). All three are on by default. Formats that aren't tied to a country, like emails, cards and IBANs, are always on. A `regions` list in `./.mirage.json` replaces the one in the global config.
 
 ### One vault per conversation
 
@@ -125,9 +128,11 @@ If the key is lost (the keychain entry or key file is deleted), the vaults it pr
 | Type | Examples |
 |---|---|
 | `PERSON` `PLACE` `ORG` | names (incl. titles and possessives), towns incl. "X-on-Y", companies ending in Ltd/Labs/Group…, "University of X" style names (the fake keeps the shape: "University of Ashbury") |
-| `EMAIL` `PHONE` `POSTCODE` | UK mobiles and landlines, `+` international numbers, UK postcodes |
+| `EMAIL` `PHONE` `POSTCODE` | UK mobiles and landlines, US numbers ("(415) 555-2671"), `+` international numbers, UK postcodes, US ZIP codes after a state ("Austin, TX 78701") |
 | `ADDRESS` | UK street addresses: "14 Orchard Close", "Flat 3, 22b Baker Street", "Mill Lane". The fake keeps the house number's format and the street type ("27 Thornbury Close") |
 | `CARD` `IBAN` `ACCOUNT` `NINO` | Luhn-checked cards, mod-97-checked IBANs, sort codes and account numbers, NI numbers |
+| `SSN` | US Social Security numbers and ITINs, checked against the ranges that are never issued. Undashed numbers need a label ("SSN 123456789") |
+| `NATIONAL_ID` | German Steuer-ID, French NIR, Spanish DNI/NIE, Dutch BSN (after a label), Irish PPSN, all checksum-validated |
 | `SECRET` | OpenAI, Anthropic, Stripe, GitHub, AWS, Google, Slack and Discord keys, JWTs, private keys, `password=…` |
 | `IP` `HOST` | IPv4/IPv6, internal hostnames (`.local`, `.lan`, `.internal`, `.corp`) |
 | `CUSTOM` | anything you `mirage add` |
@@ -144,6 +149,10 @@ Big brands, countries and weekdays (Microsoft, GitHub, UK, Monday…) are left a
 | Card | `4000…` | Luhn-valid but a test prefix |
 | NI number | `QQ …` | prefix HMRC never issues |
 | Postcode | `QX`, `XQ`… areas | no real postcode starts with Q or X |
+| US phone | `555-0100` to `555-0199` | reserved for fiction |
+| ZIP code | `000xx` | no ZIP code starts with 000 |
+| SSN / ITIN | `666-xx-xxxx` / `9xx-93-xxxx` | the SSA never issues area 666; the IRS never issues ITIN group 93 |
+| EU national ID | same format, wrong check digit or letter | these countries have no fiction range, and every real ID has a valid check character |
 | Secret | `sk_live_MIRAGE_SECRET_1` | keeps the prefix so the AI knows what kind of key it was |
 
 ## Use it as a library
@@ -183,7 +192,8 @@ mirage **reduces** what you share. It does **not guarantee** that nothing person
 - [ ] macOS menu bar app with global hotkeys
 - [ ] Browser extension that redacts as you type into ChatGPT / Claude
 - [x] Encrypted vaults
-- [ ] Phone, postcode and ID formats for more countries
+- [x] US and EU (DE, FR, ES, NL, IE) formats
+- [ ] Phone numbering plans for more countries
 
 ## Contributing
 

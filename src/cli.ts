@@ -26,6 +26,8 @@ const TYPE_COLOURS: Record<EntityType, (s: string) => string> = {
   IBAN: pc.red,
   ACCOUNT: pc.red,
   NINO: pc.red,
+  SSN: pc.red,
+  NATIONAL_ID: pc.red,
   IP: pc.yellow,
   HOST: pc.yellow,
   SECRET: pc.red,
