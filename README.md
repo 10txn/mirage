@@ -127,7 +127,7 @@ If the key is lost (the keychain entry or key file is deleted), the vaults it pr
 
 | Type | Examples |
 |---|---|
-| `PERSON` `PLACE` `ORG` | names (incl. titles and possessives), towns incl. "X-on-Y", companies ending in Ltd/Labs/Group…, "University of X" style names (the fake keeps the shape: "University of Ashbury") |
+| `PERSON` `PLACE` `ORG` | names (incl. titles and possessives), towns incl. "X-on-Y", US cities before a state ("Austin, TX"), companies ending in Ltd/Labs/Group…, "University of X" style names (the fake keeps the shape: "University of Ashbury") |
 | `EMAIL` `PHONE` `POSTCODE` | UK mobiles and landlines, US numbers ("(415) 555-2671"), `+` international numbers, UK postcodes, US ZIP codes after a state ("Austin, TX 78701") |
 | `ADDRESS` | UK street addresses: "14 Orchard Close", "Flat 3, 22b Baker Street", "Mill Lane". The fake keeps the house number's format and the street type ("27 Thornbury Close") |
 | `CARD` `IBAN` `ACCOUNT` `NINO` | Luhn-checked cards, mod-97-checked IBANs, sort codes and account numbers, NI numbers |

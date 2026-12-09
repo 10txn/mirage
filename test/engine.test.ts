@@ -642,6 +642,38 @@ describe('US formats', () => {
     expect(found(text).get(value)).toBe(type);
   });
 
+  it.each([
+    ['Austin, TX 78701.', 'Austin'],
+    ['Charlotte, North Carolina', 'Charlotte'],
+    ['San Francisco, CA 94105', 'San Francisco'],
+    ['Salt Lake City, UT 84101', 'Salt Lake City'],
+    ['St. Louis, MO 63101', 'St. Louis'],
+    ['Portland OR 97201', 'Portland'],
+    ['Visit Austin, TX', 'Austin'],
+    ['Moved to New York, NY last year', 'New York'],
+  ])('treats the city in "%s" as a PLACE', (text, city) => {
+    expect(found(text).get(city)).toBe('PLACE');
+  });
+
+  it('keeps a first name on its own as a PERSON', () => {
+    expect(found('Ask Austin about it.').get('Austin')).toBe('PERSON');
+    expect(found('Dear Jackson, thanks').get('Jackson')).toBe('PERSON');
+  });
+
+  it('needs a ZIP after a state code that is also a word', () => {
+    expect(found('Thanks, OK').size).toBe(0);
+    expect(found('Hello, IN').size).toBe(0);
+    expect(found('Madison, IN 47250').get('Madison')).toBe('PLACE');
+  });
+
+  it('gives a city a place-style fake', () => {
+    const m = fresh();
+    const r = m.redact('Austin, TX 78701');
+    expect(r.text).toMatch(/^\p{Lu}\p{Ll}+, TX 000\d{2}$/u);
+    expect(FIRST_NAMES).not.toContain(m.vault.entries.find((e) => e.original === 'Austin')!.fake);
+    expect(m.restore(r.text).text).toBe('Austin, TX 78701');
+  });
+
   it('rejects SSNs that are never issued', () => {
     for (const bad of ['000-12-3456', '666-12-3456', '900-12-3456', '123-00-4567', '123-45-0000', '912-93-1234']) {
       expect(found(`SSN: ${bad}`).size, bad).toBe(0);

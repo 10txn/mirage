@@ -114,6 +114,30 @@ const US_STATES = [
   'West Virginia', 'Wisconsin', 'Wyoming', 'Puerto Rico',
 ];
 
+const US_STATE_CODES = US_STATES.filter((st) => /^[A-Z]{2}$/.test(st));
+const US_STATE_NAMES = US_STATES.filter((st) => !/^[A-Z]{2}$/.test(st));
+/** State codes that are also common words or abbreviations ("Thanks, OK"): only trusted before a ZIP. */
+const AMBIGUOUS_STATE_CODES = new Set(['AL', 'CO', 'DC', 'DE', 'GA', 'HI', 'ID', 'IN', 'LA', 'MA', 'ME', 'MD', 'MS', 'NE', 'OH', 'OK', 'OR', 'PA', 'SC', 'WA']);
+const PLAIN_STATE_CODES = US_STATE_CODES.filter((c) => !AMBIGUOUS_STATE_CODES.has(c));
+/** Capitalised words that start a sentence or a line but are never part of a city name. */
+const NOT_CITY_WORD = [
+  ...['The', 'A', 'An', 'In', 'At', 'To', 'From', 'Near', 'Of', 'By', 'For', 'And', 'Or', 'But', 'My', 'Our', 'Your', 'Their'],
+  ...['His', 'Her', 'I', 'We', 'You', 'They', 'He', 'She', 'It', 'This', 'That', 'Hi', 'Hello', 'Hey', 'Dear', 'Thanks'],
+  ...['Yes', 'No', 'Regards', 'Cheers', 'Sincerely', 'Visit', 'Call', 'Meet', 'Moved', 'Moving', 'Ship', 'Send', 'Mail'],
+  ...['Email', 'Contact', 'Located', 'Based', 'Live', 'Lives', 'Living', 'Born', 'Welcome', 'Address', 'Office', 'HQ'],
+];
+const CITY_WORD = `(?!(?:${NOT_CITY_WORD.join('|')})(?![\\p{L}'’.-]))\\p{Lu}[\\p{L}'’-]*\\.?`;
+/**
+ * "Austin, TX 78701", "Charlotte, North Carolina", "San Francisco, CA": up to three capitalised
+ * words before a state. A state code that is also a word ("OK", "IN") needs a ZIP after it.
+ */
+const US_CITY_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}'’.-])((?:${CITY_WORD}[ \\t]+){0,2}${CITY_WORD})` +
+    `(?=,[ \\t]*(?:${US_STATE_NAMES.join('|')}|${PLAIN_STATE_CODES.join('|')})(?![\\p{L}])` +
+    `|,?[ \\t]+(?:${US_STATE_NAMES.join('|')}|${US_STATE_CODES.join('|')}),?[ \\t]+\\d{5}(?![\\d]))`,
+  'gu',
+);
+
 // ---- Street addresses ----
 
 /** Street types that are rarely anything else, so a street needs no house number ("Mill Lane"). */
@@ -254,6 +278,13 @@ export const DETECTORS: PatternDetector[] = [
     region: 'us',
     regex: /(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/g,
     validate: (v) => ssnValid(v) || itinValid(v),
+  },
+  {
+    type: 'PLACE',
+    name: 'us-city',
+    region: 'us',
+    regex: US_CITY_RE,
+    group: 1,
   },
   {
     type: 'POSTCODE',
