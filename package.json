@@ -19,6 +19,7 @@
   },
   "files": [
     "dist",
+    "model-runtime",
     "README.md",
     "LICENSE"
   ],
@@ -26,6 +27,7 @@
     "build": "tsc",
     "test": "vitest run",
     "dev": "tsx src/cli.ts",
+    "eval:names": "tsx eval/names/score.ts",
     "prepublishOnly": "npm run build"
   },
   "engines": {

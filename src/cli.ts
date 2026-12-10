@@ -4,7 +4,8 @@ import { Command } from 'commander';
 import pc from 'picocolors';
 import { loadConfig, updateGlobalConfig } from './config.js';
 import { Mirage } from './engine.js';
-import { ENTITY_TYPES, isEntityType, type EntityType, type Replacement } from './types.js';
+import { formatMB, installedBytes, installModel, removeModel, setupStatus } from './setup.js';
+import { ENTITY_TYPES, isEntityType, type EntityType, type ModelUse, type Replacement } from './types.js';
 import { Vault } from './vault.js';
 
 process.stdout.on('error', (err: NodeJS.ErrnoException) => {
@@ -126,7 +127,14 @@ function vaultName(cmd: Command): string {
 }
 
 function engine(cmd: Command): Mirage {
-  return new Mirage({ vault: Vault.load(vaultName(cmd)), config: loadConfig() });
+  // --no-model sets model to false; otherwise leave it to the config (default on).
+  const { model } = cmd.optsWithGlobals() as { model?: boolean };
+  return new Mirage({ vault: Vault.load(vaultName(cmd)), config: loadConfig(), model: model === false ? false : undefined });
+}
+
+/** One stderr line when the model is installed but didn't run. */
+function warnModel(model: ModelUse): void {
+  if (model.error) err(pc.yellow(`mirage: name model not used (${model.error}). Run "mirage setup" to repair it, or use --no-model.`));
 }
 
 const program = new Command();
@@ -135,6 +143,7 @@ program
   .description('Swap personal info for realistic fakes before pasting into an AI, then swap it back. 100% local.')
   .version(pkg.version, '-V, --version')
   .option('-v, --vault <name>', 'vault to use (one per conversation)', 'default')
+  .option('--no-model', "don't use the name model, even if it's installed")
   .showHelpAfterError();
 
 program
@@ -146,8 +155,9 @@ program
   .action(async (file: string | undefined, opts: { copy?: boolean; quiet?: boolean; json?: boolean }, cmd: Command) => {
     const input = await readInput(file);
     const m = engine(cmd);
-    const result = m.redact(input);
+    const { model, ...result } = await m.redactAsync(input);
     m.save();
+    warnModel(model);
     if (opts.json) process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     else process.stdout.write(result.text);
     if (opts.copy) await clipWrite(result.text);
@@ -178,7 +188,8 @@ program
   .description('show what would be redacted, without changing or saving anything')
   .action(async (file: string | undefined, _opts: unknown, cmd: Command) => {
     const input = await readInput(file);
-    const { detections, spans } = engine(cmd).scan(input);
+    const { detections, spans, model } = await engine(cmd).scanAsync(input);
+    warnModel(model);
     let out = '';
     let cursor = 0;
     for (const s of spans) {
@@ -205,8 +216,9 @@ clip
   .action(async (_opts: unknown, cmd: Command) => {
     const input = await clipRead();
     const m = engine(cmd);
-    const result = m.redact(input);
+    const { model, ...result } = await m.redactAsync(input);
     m.save();
+    warnModel(model);
     await clipWrite(result.text);
     printSummary(result.replacements, 'redact');
     err(pc.green('Clipboard redacted.'));
@@ -220,6 +232,29 @@ clip
     await clipWrite(result.text);
     printSummary(result.replacements, 'restore');
     err(pc.green('Clipboard restored.'));
+  });
+
+program
+  .command('setup')
+  .description('install the optional name model (one-off download, about 250 MB)')
+  .option('--status', 'show whether the model is installed')
+  .option('--remove', 'delete the model and its runtime')
+  .action(async (opts: { status?: boolean; remove?: boolean }) => {
+    if (opts.status && opts.remove) throw new Error('use --status or --remove, not both');
+    if (opts.remove) {
+      err(removeModel() ? 'Removed the name model.' : 'The name model is not installed.');
+      return;
+    }
+    if (opts.status) {
+      const s = setupStatus();
+      if (s.state === 'installed') process.stdout.write(`installed (revision ${s.revision.slice(0, 7)}, ${formatMB(installedBytes())})\n`);
+      else if (s.state === 'missing') process.stdout.write('not installed\n');
+      else process.stdout.write(`broken: ${s.reason}\n`);
+      return;
+    }
+    const r = await installModel({ log: (line) => err(pc.dim(line)) });
+    if (r.state === 'already') err(`Already installed (revision ${r.revision.slice(0, 7)})`);
+    else err(pc.green(`Installed (${formatMB(r.bytes)})`));
   });
 
 const vault = program.command('vault').description('manage vaults');

@@ -1,0 +1,8 @@
+{
+  "name": "mirage-model-runtime",
+  "private": true,
+  "description": "Installed by `mirage setup` into ~/.mirage/model/runtime. Pinned by package-lock.json.",
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2"
+  }
+}

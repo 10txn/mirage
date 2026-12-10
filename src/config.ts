@@ -37,6 +37,10 @@ function normalise(raw: unknown): MirageConfig {
     if (bad.length) throw new Error(`Unknown region ${JSON.stringify(bad[0])}: use "uk", "us" or "eu"`);
     cfg.regions = [...new Set((r.regions as string[]).map((g) => g.toLowerCase()))].filter(isRegion);
   }
+  if (r.model !== undefined) {
+    if (typeof r.model !== 'boolean') throw new Error('"model" must be true or false');
+    cfg.model = r.model;
+  }
   return cfg;
 }
 
@@ -57,6 +61,7 @@ export function mergeConfigs(...configs: Partial<MirageConfig>[]): MirageConfig 
     out.disable.push(...(c.disable ?? []));
     // Regions narrow detection, so a later config (./.mirage.json) replaces an earlier one.
     if (c.regions) out.regions = [...c.regions];
+    if (c.model !== undefined) out.model = c.model;
   }
   out.disable = [...new Set(out.disable)];
   out.allow = [...new Set(out.allow)];
