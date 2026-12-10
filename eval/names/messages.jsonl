@@ -1,0 +1,84 @@
+{"id":1,"text":"Can you help me reply to this? Hi Sarah, thanks for sending the contract over. I've spoken to Mark and we're happy to go ahead from Monday. Best, Tom","entities":[["PERSON","Sarah"],["PERSON","Mark"],["PERSON","Tom"]]}
+{"id":2,"text":"Rewrite this to sound more professional: hey dave, cant make the meeting tmrw, ask priya to cover for me","entities":[["PERSON","dave"],["PERSON","priya"]]}
+{"id":3,"text":"My landlord, Mr Okafor, hasn't fixed the boiler at our flat in Stockport for three weeks. Draft a complaint to Brightwater Lettings.","entities":[["PERSON","Okafor"],["PLACE","Stockport"],["ORG","Brightwater Lettings"]]}
+{"id":4,"text":"From: Dana Whitfield\nTo: Accounts Team\nSubject: Invoice 4471\n\nHi both, Northgate Logistics Ltd still hasn't paid. Can you chase Gareth Pugh in their finance team?","entities":[["PERSON","Dana Whitfield"],["PERSON","Gareth Pugh"],["ORG","Northgate Logistics Ltd"]]}
+{"id":5,"text":"Summarise these notes: Attendees: Will Hargreaves, Grace Mbeki, Rose Delaney. Will to send the budget by Friday. Grace raised concerns about the Leeds office lease.","entities":[["PERSON","Will Hargreaves"],["PERSON","Grace Mbeki"],["PERSON","Rose Delaney"],["PERSON","Will"],["PERSON","Grace"],["PLACE","Leeds"]]}
+{"id":6,"text":"I will grace the event with my presence if the weather holds. Mark the date in your diary.","entities":[]}
+{"id":7,"text":"My daughter Amelia goes to Greenfield Primary School in Market Harborough and her teacher Mrs Kowalczyk wants a meeting.","entities":[["PERSON","Amelia"],["PERSON","Kowalczyk"],["ORG","Greenfield Primary School"],["PLACE","Market Harborough"]]}
+{"id":8,"text":"Write a cover letter for a job at Halden & Pike Solicitors. I currently work at Fenwick Brothers in Newcastle under Siobhan Gallagher.","entities":[["ORG","Halden & Pike Solicitors"],["ORG","Fenwick Brothers"],["PLACE","Newcastle"],["PERSON","Siobhan Gallagher"]]}
+{"id":9,"text":"What's a good way to tell my manager Oluwaseun that I'm burnt out?","entities":[["PERSON","Oluwaseun"]]}
+{"id":10,"text":"Translate to Spanish: Dear Ms Nguyen, your appointment at St Mary's Surgery is on 14 March at 10:30.","entities":[["PERSON","Nguyen"],["ORG","St Mary's Surgery"]]}
+{"id":11,"text":"Fix this SQL: SELECT * FROM users WHERE name = 'Priya Raghunathan' AND city = 'Coventry';","entities":[["PERSON","Priya Raghunathan"],["PLACE","Coventry"]]}
+{"id":12,"text":"Is it normal for a Python script to use 4GB of RAM? It runs on my MacBook every Monday.","entities":[]}
+{"id":13,"text":"Ok so Jake said Mia told him that Ethan is moving to Bristol with Chloe. how do i react lol","entities":[["PERSON","Jake"],["PERSON","Mia"],["PERSON","Ethan"],["PERSON","Chloe"],["PLACE","Bristol"]]}
+{"id":14,"text":"Draft a reference for Zhang Wei, who worked with me at Qinetic Analytics from 2019 to 2023.","entities":[["PERSON","Zhang Wei"],["ORG","Qinetic Analytics"]]}
+{"id":15,"text":"Our team at Harbourside Dental in Swansea needs a rota. Staff: Bethan, Rhys, Ffion, Owain and Dr Llewellyn.","entities":[["ORG","Harbourside Dental"],["PLACE","Swansea"],["PERSON","Bethan"],["PERSON","Rhys"],["PERSON","Ffion"],["PERSON","Owain"],["PERSON","Llewellyn"]]}
+{"id":16,"text":"Reword this: The quarterly review showed Sales up 12% and Marketing flat. Operations will present in June.","entities":[]}
+{"id":17,"text":"June and April are both coming to the wedding in Harrogate, can you suggest a seating plan?","entities":[["PERSON","June"],["PERSON","April"],["PLACE","Harrogate"]]}
+{"id":18,"text":"Explain the difference between an LLC and an S corp. I live in Boise and my business partner Marcus Reyes is in Tucson.","entities":[["PLACE","Boise"],["PLACE","Tucson"],["PERSON","Marcus Reyes"]]}
+{"id":19,"text":"Write a toast for my brother Callum's wedding to Imogen. They met at Durham University.","entities":[["PERSON","Callum"],["PERSON","Imogen"],["ORG","Durham University"]]}
+{"id":20,"text":"Patient: Mohammed Al-Rashid, DOB 03/04/1981. Referred by Dr Sanderson at Riverside Medical Centre for a knee MRI.","entities":[["PERSON","Mohammed Al-Rashid"],["PERSON","Sanderson"],["ORG","Riverside Medical Centre"],["OTHER","03/04/1981"]]}
+{"id":21,"text":"How do I centre a div in CSS? I've tried flexbox and grid.","entities":[]}
+{"id":22,"text":"Can you make this email friendlier? 'Kevin, the Hartley Road site is behind schedule again. Fix it or I'm calling Brandon at head office.'","entities":[["PERSON","Kevin"],["PERSON","Brandon"],["PLACE","Hartley Road"]]}
+{"id":23,"text":"We're a small charity, Second Chance Dogs Rescue, based in Ashby-de-la-Zouch. Write an appeal for donations.","entities":[["ORG","Second Chance Dogs Rescue"],["PLACE","Ashby-de-la-Zouch"]]}
+{"id":24,"text":"Thanks again, Ben! See you at Jess's on Saturday.","entities":[["PERSON","Ben"],["PERSON","Jess"]]}
+{"id":25,"text":"Write a LinkedIn post celebrating 5 years at Corvane Systems. Shout out to my mentor Adaeze Nwosu.","entities":[["ORG","Corvane Systems"],["PERSON","Adaeze Nwosu"]]}
+{"id":26,"text":"Generate a meal plan for the week. I'm vegetarian and can't eat nuts.","entities":[]}
+{"id":27,"text":"My ex, Liam O'Connor, keeps messaging me. He lives in Galway now. How do I block him on WhatsApp?","entities":[["PERSON","Liam O'Connor"],["PLACE","Galway"]]}
+{"id":28,"text":"Review this tenancy clause: The Tenant (Hannah Brooks) shall pay rent to the Landlord (Peter Lindqvist) on the first day of each month.","entities":[["PERSON","Hannah Brooks"],["PERSON","Peter Lindqvist"]]}
+{"id":29,"text":"MEETING NOTES\nPresent: ALISON WARD, TREVOR BIBBY\nActions: TREVOR to email the council about the bins.","entities":[["PERSON","ALISON WARD"],["PERSON","TREVOR BIBBY"],["PERSON","TREVOR"]]}
+{"id":30,"text":"Help me write a complaint to Kestrel Energy. They billed my house in Kettering twice in November.","entities":[["ORG","Kestrel Energy"],["PLACE","Kettering"]]}
+{"id":31,"text":"What should I say at Grandad Eric's funeral? He was a miner in Barnsley for 30 years.","entities":[["PERSON","Eric"],["PLACE","Barnsley"]]}
+{"id":32,"text":"Proofread: Me and Sophie went to Cornwall last summer and stayed in a cottage near Padstow.","entities":[["PERSON","Sophie"],["PLACE","Cornwall"],["PLACE","Padstow"]]}
+{"id":33,"text":"The Board approved the Budget. The Chair thanked the Committee.","entities":[]}
+{"id":34,"text":"Can you write a birthday message for Hope? She's turning 30 and loves hiking in Snowdonia.","entities":[["PERSON","Hope"],["PLACE","Snowdonia"]]}
+{"id":35,"text":"I'm a nurse at Royal Derby Hospital and my ward manager Bernadette keeps changing my shifts last minute.","entities":[["ORG","Royal Derby Hospital"],["PERSON","Bernadette"]]}
+{"id":36,"text":"git log shows commits from rachel.kim and tomasz.nowak but I can't see who merged the PR. How do I check?","entities":[["PERSON","rachel.kim"],["PERSON","tomasz.nowak"]]}
+{"id":37,"text":"Write an out-of-office: I'm away until 3 January. For urgent issues contact Fiona Mackenzie on 01632 960123.","entities":[["PERSON","Fiona Mackenzie"],["OTHER","01632 960123"]]}
+{"id":38,"text":"Sign-off ideas for an email to Professor Hollingsworth at the University of Exeter about my dissertation.","entities":[["PERSON","Hollingsworth"],["ORG","University of Exeter"]]}
+{"id":39,"text":"My son Noah has been diagnosed with ADHD. His school, Oakwood Academy, isn't putting support in place.","entities":[["PERSON","Noah"],["ORG","Oakwood Academy"]]}
+{"id":40,"text":"Explain what Kubernetes is like I'm five.","entities":[]}
+{"id":41,"text":"Draft a text to my plumber Stan: the leak in the kitchen is back, can you come Thursday?","entities":[["PERSON","Stan"]]}
+{"id":42,"text":"We're moving from Cheltenham to Truro. What should I know about schools in Cornwall?","entities":[["PLACE","Cheltenham"],["PLACE","Truro"],["PLACE","Cornwall"]]}
+{"id":43,"text":"Rate my CV summary: Experienced project manager at Pellham Construction Group, previously at Ardent Homes, based in Milton Keynes.","entities":[["ORG","Pellham Construction Group"],["ORG","Ardent Homes"],["PLACE","Milton Keynes"]]}
+{"id":44,"text":"Hi team, welcome to our new starters: Aisha Begum (Finance), Connor Walsh (IT) and Mei Lin Tan (HR).","entities":[["PERSON","Aisha Begum"],["PERSON","Connor Walsh"],["PERSON","Mei Lin Tan"]]}
+{"id":45,"text":"What does 'force majeure' mean in a contract?","entities":[]}
+{"id":46,"text":"Write a reply to Gavin turning down his offer politely. He wants me to join Brackenridge Capital.","entities":[["PERSON","Gavin"],["ORG","Brackenridge Capital"]]}
+{"id":47,"text":"Reply to this review of our cafe: 'Lovely staff, especially Bronwyn, but the cake was stale. Won't be back to Crumbs & Co in Ludlow.'","entities":[["PERSON","Bronwyn"],["ORG","Crumbs & Co"],["PLACE","Ludlow"]]}
+{"id":48,"text":"Can you check my maths? Nadia owes me £40, Kwame owes £25 and Sam owes £15.","entities":[["PERSON","Nadia"],["PERSON","Kwame"],["PERSON","Sam"]]}
+{"id":49,"text":"How long should I boil an egg for a runny yolk?","entities":[]}
+{"id":50,"text":"My partner Jordan and I want to adopt. We live near Lichfield and both work for Staffordshire County Council.","entities":[["PERSON","Jordan"],["PLACE","Lichfield"],["ORG","Staffordshire County Council"]]}
+{"id":51,"text":"Write a polite chaser to Jim at Ellison Freight about order 88213.","entities":[["PERSON","Jim"],["ORG","Ellison Freight"]]}
+{"id":52,"text":"Make this sound less passive aggressive: As I said to Mr and Mrs Patel last week, the fence belongs to number 12.","entities":[["PERSON","Patel"]]}
+{"id":53,"text":"Email from Ingrid Solberg: 'Our Oslo office will close for Easter.' What's a good reply?","entities":[["PERSON","Ingrid Solberg"],["PLACE","Oslo"]]}
+{"id":54,"text":"List the pros and cons of Rust vs Go for a CLI tool.","entities":[]}
+{"id":55,"text":"Rewrite: Got a call from Darren at Lakeside Motors in Windermere, the car needs a new clutch.","entities":[["PERSON","Darren"],["ORG","Lakeside Motors"],["PLACE","Windermere"]]}
+{"id":56,"text":"I am writing on behalf of my mother, Margaret Ellison, a resident at Willow Court Care Home.","entities":[["PERSON","Margaret Ellison"],["ORG","Willow Court Care Home"]]}
+{"id":57,"text":"Prepare interview questions for Ravi Shankar Iyer, who is applying for the data analyst role at Penrose Health.","entities":[["PERSON","Ravi Shankar Iyer"],["ORG","Penrose Health"]]}
+{"id":58,"text":"We went to see Bill and Penny in Sedona and drove up to Flagstaff the next day.","entities":[["PERSON","Bill"],["PERSON","Penny"],["PLACE","Sedona"],["PLACE","Flagstaff"]]}
+{"id":59,"text":"The bill was higher than expected and I have only a penny left.","entities":[]}
+{"id":60,"text":"Help me write a eulogy for Uncle Desmond. He loved Arsenal and fishing on the Wye.","entities":[["PERSON","Desmond"],["PLACE","Wye"]]}
+{"id":61,"text":"lol ok tell kayleigh i said happy bday and that im sorry about tuesday","entities":[["PERSON","kayleigh"]]}
+{"id":62,"text":"Draft a letter to Wexford Borough Council objecting to the planning application at 22 Elm Grove.","entities":[["ORG","Wexford Borough Council"],["OTHER","22 Elm Grove"]]}
+{"id":63,"text":"Is it legal for my employer, Tamworth Precision Engineering, to cut my hours without notice?","entities":[["ORG","Tamworth Precision Engineering"]]}
+{"id":64,"text":"Write a short story about a dragon named Ember who lives in a volcano.","entities":[]}
+{"id":65,"text":"Debug: TypeError: Cannot read properties of undefined (reading 'map') at UserList.render","entities":[]}
+{"id":66,"text":"Write a thank-you card to Dr Achterberg and the nurses on Ward 7 at Southmead.","entities":[["PERSON","Achterberg"],["PLACE","Southmead"]]}
+{"id":67,"text":"My friend Tobias from Hamburg is visiting. Plan a weekend in Edinburgh for us.","entities":[["PERSON","Tobias"],["PLACE","Hamburg"],["PLACE","Edinburgh"]]}
+{"id":68,"text":"Format this as a table: Lucy Harper - 07700 900456 - Sheffield\nOmar Haddad - 07700 900789 - Rotherham","entities":[["PERSON","Lucy Harper"],["PERSON","Omar Haddad"],["PLACE","Sheffield"],["PLACE","Rotherham"],["OTHER","07700 900456"],["OTHER","07700 900789"]]}
+{"id":69,"text":"Our startup, Fernleaf Labs, is pitching to Moorgate Ventures next week. Help me prep.","entities":[["ORG","Fernleaf Labs"],["ORG","Moorgate Ventures"]]}
+{"id":70,"text":"Summarise: Kerry-Ann Thompson called about her son Tyler's exclusion from Hillcrest High.","entities":[["PERSON","Kerry-Ann Thompson"],["PERSON","Tyler"],["ORG","Hillcrest High"]]}
+{"id":71,"text":"Explain compound interest with an example.","entities":[]}
+{"id":72,"text":"Draft an apology to Mrs Featherstonehaugh for the delayed delivery to her shop in Much Wenlock.","entities":[["PERSON","Featherstonehaugh"],["PLACE","Much Wenlock"]]}
+{"id":73,"text":"Can you convert this to a bulleted list? Rob - design, Ali - backend, Kat - testing","entities":[["PERSON","Rob"],["PERSON","Ali"],["PERSON","Kat"]]}
+{"id":74,"text":"My grandmother Ewa Kowalska lived in Kraków before moving to Bradford in 1968.","entities":[["PERSON","Ewa Kowalska"],["PLACE","Kraków"],["PLACE","Bradford"]]}
+{"id":75,"text":"We have a new client, Ostrander & Vale LLP. Their contact is Felicity Barr.","entities":[["ORG","Ostrander & Vale LLP"],["PERSON","Felicity Barr"]]}
+{"id":76,"text":"Hey can u write a msg for my group chat saying jamie and connor r late cos the train from Crewe got cancelled","entities":[["PERSON","jamie"],["PERSON","connor"],["PLACE","Crewe"]]}
+{"id":77,"text":"Spring is here. Summer will be warm. Autumn brings rain, and Winter brings snow.","entities":[]}
+{"id":78,"text":"Write a speech for Summer Okonkwo, who is leaving Brightside Youth Centre after ten years.","entities":[["PERSON","Summer Okonkwo"],["ORG","Brightside Youth Centre"]]}
+{"id":79,"text":"Rental listing: 2-bed flat in Didsbury, Manchester, managed by Kingsley Estates. Viewings with Adele.","entities":[["PLACE","Didsbury"],["PLACE","Manchester"],["ORG","Kingsley Estates"],["PERSON","Adele"]]}
+{"id":80,"text":"What's the best way to learn TypeScript if I already know JavaScript?","entities":[]}
+{"id":81,"text":"Hi Dr. Moreno, I'm writing to follow up on my visit to the Fairview Clinic in Denton, TX.","entities":[["PERSON","Moreno"],["ORG","Fairview Clinic"],["PLACE","Denton"]]}
+{"id":82,"text":"Can you write a resignation letter? My boss is Stephen Achebe and I'm leaving Granite Peak Insurance on 31 May.","entities":[["PERSON","Stephen Achebe"],["ORG","Granite Peak Insurance"]]}
+{"id":83,"text":"Sorry Grace, I can't make it to Mark's party in Hove.","entities":[["PERSON","Grace"],["PERSON","Mark"],["PLACE","Hove"]]}
+{"id":84,"text":"Paste of chat:\n[09:12] Ollie: did u send it\n[09:13] Freya: yeah to Mrs Atherton\n[09:13] Ollie: nice","entities":[["PERSON","Ollie"],["PERSON","Freya"],["PERSON","Atherton"]]}

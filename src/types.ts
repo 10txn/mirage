@@ -28,8 +28,8 @@ export function isEntityType(value: string): value is EntityType {
 export interface Detection {
   type: EntityType;
   value: string;
-  /** Where it was found ("pattern", "nlp" or "custom"). */
-  source: 'pattern' | 'nlp' | 'custom';
+  /** Where it was found ("pattern", "nlp", "custom" or "model"). */
+  source: 'pattern' | 'nlp' | 'custom' | 'model';
 }
 
 export type Direction = 'both' | 'restore';
@@ -55,6 +55,12 @@ export interface ReplaceResult {
   replacements: Replacement[];
 }
 
+/** Whether the name model ran. `error` says why not, when it's installed but failed. */
+export interface ModelUse {
+  used: boolean;
+  error?: string;
+}
+
 export interface CustomTerm {
   term: string;
   type?: EntityType;
@@ -75,4 +81,6 @@ export interface MirageConfig {
   disable: EntityType[];
   /** Country formats to detect. Undefined means all of them. */
   regions?: Region[];
+  /** Use the name model when it's installed. Undefined means yes. */
+  model?: boolean;
 }

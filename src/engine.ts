@@ -1,8 +1,9 @@
 import { emptyConfig, mergeConfigs } from './config.js';
 import { FakeFactory } from './fakes.js';
 import { COMMON_WORDS, DEFAULT_ALLOW, detectEntities, escapeRe, notPartOfName, TITLES } from './nlp.js';
+import { installedModel, type ModelRunner, type ModelSpan } from './model.js';
 import { detectPatterns, type PatternMatch, splitAddress } from './patterns.js';
-import type { Detection, EntityType, MirageConfig, Replacement, ReplaceResult, VaultEntry } from './types.js';
+import type { Detection, EntityType, MirageConfig, ModelUse, Replacement, ReplaceResult, VaultEntry } from './types.js';
 import { CASE_SENSITIVE_TYPES, Vault } from './vault.js';
 
 export interface MirageOptions {
@@ -10,6 +11,13 @@ export interface MirageOptions {
   vault?: Vault | string;
   /** Detection settings. Default: no custom terms, nothing allowed, nothing disabled. */
   config?: Partial<MirageConfig>;
+  /**
+   * Use the name model in the async methods when it's installed (`mirage setup`).
+   * Overrides `config.model`. Default: `config.model`, else true.
+   */
+  model?: boolean;
+  /** The model to run instead of the installed one (for tests). */
+  modelRunner?: ModelRunner;
 }
 
 export interface Span {
@@ -83,6 +91,36 @@ export function replaceAllOnce(text: string, rules: Rule[]): { text: string; hit
   return { text: out, hits: kept };
 }
 
+/** Every whole-word occurrence the replacement will touch: same case rules as replaceAllOnce. */
+function occurrences(text: string, d: Detection): Array<[number, number]> {
+  const sensitive = d.source !== 'custom' && isCaseSensitive(d.type);
+  const forms = sensitive ? [...new Set([d.value, d.value.toUpperCase()])] : [d.value];
+  const out: Array<[number, number]> = [];
+  for (const f of forms) {
+    const re = new RegExp(`${BOUNDARY_START}${escapeRe(f)}${BOUNDARY_END}`, sensitive ? 'gu' : 'giu');
+    for (const m of text.matchAll(re)) out.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
+  }
+  return out;
+}
+
+/**
+ * Drop a detection whose every occurrence sits inside a longer detection, when the model found
+ * either of them ("Harborough" inside "Market Harborough"). Never applies to rules-only results.
+ */
+function dropContained(text: string, detections: Detection[]): Detection[] {
+  const occ = new Map(detections.map((d) => [d, occurrences(text, d)]));
+  return detections.filter((d) => {
+    const mine = occ.get(d)!;
+    if (mine.length === 0) return true;
+    return !detections.some((l) => {
+      if (l === d || l.value.length <= d.value.length) return false;
+      if (d.source !== 'model' && l.source !== 'model') return false;
+      const theirs = occ.get(l)!;
+      return mine.every(([s, e]) => theirs.some(([ls, le]) => ls <= s && e <= le));
+    });
+  });
+}
+
 export class Mirage {
   readonly vault: Vault;
   readonly config: MirageConfig;
@@ -90,11 +128,15 @@ export class Mirage {
   /** People detected in the text being redacted, for building their email addresses. */
   private currentPeople: string[] = [];
   private readonly fakes: FakeFactory;
+  private readonly useModel: boolean;
+  private readonly modelRunner?: ModelRunner;
 
   constructor(options: MirageOptions = {}) {
     this.vault =
       options.vault instanceof Vault ? options.vault : options.vault ? Vault.load(options.vault) : new Vault('default');
     this.config = mergeConfigs(emptyConfig(), options.config ?? {});
+    this.useModel = options.model ?? this.config.model ?? true;
+    this.modelRunner = options.modelRunner;
     this.fakes = new FakeFactory(
       (c) => this.vault.isUsed(c) || this.currentText.toLowerCase().includes(c.toLowerCase()),
     );
@@ -104,8 +146,42 @@ export class Mirage {
     return new Set(this.config.allow.map((a) => a.toLowerCase()));
   }
 
-  /** Find sensitive values in the text. Changes nothing. */
+  /** Find sensitive values in the text. Changes nothing. Rules only: see detectAsync for the model. */
   detect(text: string): Detection[] {
+    return this.detectWith(text, []);
+  }
+
+  /** Like detect, plus the name model when it's installed and turned on. */
+  async detectAsync(text: string): Promise<{ detections: Detection[]; model: ModelUse }> {
+    const { spans, model } = await this.runModel(text);
+    return { detections: this.detectWith(text, spans), model };
+  }
+
+  /** Like scan, plus the name model when it's installed and turned on. */
+  async scanAsync(text: string): Promise<{ detections: Detection[]; spans: Span[]; model: ModelUse }> {
+    const { detections, model } = await this.detectAsync(text);
+    return { ...this.scanWith(text, detections), model };
+  }
+
+  /** Like redact, plus the name model when it's installed and turned on. */
+  async redactAsync(text: string): Promise<ReplaceResult & { model: ModelUse }> {
+    const { detections, model } = await this.detectAsync(text);
+    return { ...this.redactWith(text, detections), model };
+  }
+
+  private async runModel(text: string): Promise<{ spans: ModelSpan[]; model: ModelUse }> {
+    const disabled = new Set(this.config.disable);
+    if (!this.useModel || NLP_TYPES.every((t) => disabled.has(t))) return { spans: [], model: { used: false } };
+    try {
+      const spans = await (this.modelRunner ?? installedModel()).detect(text);
+      if (spans === null) return { spans: [], model: { used: false } };
+      return { spans, model: { used: true } };
+    } catch (e) {
+      return { spans: [], model: { used: false, error: e instanceof Error ? e.message : String(e) } };
+    }
+  }
+
+  private detectWith(text: string, modelSpans: ModelSpan[]): Detection[] {
     const disabled = new Set(this.config.disable);
     const allow = this.allowSet;
     const raw: Detection[] = [];
@@ -144,6 +220,13 @@ export class Mirage {
         if (addresses.length > 0 && !outsideAddress(m.value)) continue;
         raw.push({ type: m.type, value: m.value, source: 'nlp' });
       }
+      // The model comes last, so rules keep their type for anything both find.
+      for (const sp of modelSpans) {
+        const value = text.slice(sp.start, sp.end);
+        if (disabled.has(sp.type)) continue;
+        if (addresses.length > 0 && !outsideAddress(value)) continue;
+        raw.push({ type: sp.type, value, source: 'model' });
+      }
     }
 
     const out: Detection[] = [];
@@ -158,12 +241,15 @@ export class Mirage {
       seen.add(key);
       out.push(d);
     }
-    return out;
+    return out.some((d) => d.source === 'model') ? dropContained(text, out) : out;
   }
 
-  /** Locate every detection in the text, for highlighting. */
+  /** Locate every detection in the text, for highlighting. Rules only: see scanAsync for the model. */
   scan(text: string): { detections: Detection[]; spans: Span[] } {
-    const detections = this.detect(text);
+    return this.scanWith(text, this.detect(text));
+  }
+
+  private scanWith(text: string, detections: Detection[]): { detections: Detection[]; spans: Span[] } {
     const rules: Rule[] = detections.map((d) => {
       const entry: VaultEntry = {
         type: d.type,
@@ -184,14 +270,18 @@ export class Mirage {
     return { detections, spans };
   }
 
-  /** Swap real details for fakes, remembering the mapping in the vault. */
+  /** Swap real details for fakes, remembering the mapping in the vault. Rules only: see redactAsync for the model. */
   redact(text: string): ReplaceResult {
+    return this.redactWith(text, this.detect(text));
+  }
+
+  private redactWith(text: string, found: Detection[]): ReplaceResult {
     this.currentText = text;
     try {
       // Register normal casing before ALL-CAPS forms, so "OLIVER" reuses Oliver's fake,
       // and emails last, so "priya.patel@…" can be built from Priya Patel's fake name.
       const rank = (d: Detection) => (d.type === 'EMAIL' ? 2 : 0) + Number(isAllCaps(d.value));
-      const detections = this.detect(text).sort((a, b) => rank(a) - rank(b));
+      const detections = [...found].sort((a, b) => rank(a) - rank(b));
       this.currentPeople = detections.filter((d) => d.type === 'PERSON').map((d) => d.value);
       for (const d of detections) this.register(d);
     } finally {
