@@ -127,6 +127,17 @@ If the key is lost (the keychain entry or key file is deleted), the vaults it pr
 
 Out of the box, names, places and organisations are found with rules. They miss names they don't know ("Oluwaseun", "Ffion"), names that are also words ("Sorry Grace, I can't make it") and small towns and companies. An optional on-device model ([bert-base-NER](https://huggingface.co/dslim/bert-base-NER), MIT) catches most of those. On a test set of 84 realistic messages it raised the share of names, places and orgs hidden from 68% to 94%.
 
+| | |
+|---|---|
+| Model | [Xenova/bert-base-NER](https://huggingface.co/Xenova/bert-base-NER) (ONNX conversion of [dslim/bert-base-NER](https://huggingface.co/dslim/bert-base-NER)) |
+| Architecture | BERT base (cased), fine tuned for named entity recognition |
+| Parameters | about 110M (0.11B) |
+| Precision | 8 bit quantized, 109 MB download |
+| Labels | person, location, organisation (mapped to `PERSON`, `PLACE`, `ORG`). Its misc label is ignored |
+| Revision | pinned to [`8e89212`](https://huggingface.co/Xenova/bert-base-NER/tree/8e892123e8b7c2c0c2bd1dcb598b7d244c4e53aa) |
+| Runtime | [`@huggingface/transformers`](https://www.npmjs.com/package/@huggingface/transformers) 4.3.2 on onnxruntime, CPU only |
+| License | MIT |
+
 ```bash
 mirage setup              # one-off download, about 250 MB, into ~/.mirage/model
 mirage setup --status     # installed / not installed / broken
@@ -134,7 +145,7 @@ mirage setup --remove     # delete it again
 ```
 
 - `mirage setup` is the only command that touches the network. It downloads a pinned model revision and a pinned runtime, checks every file against a SHA-256 hash, and installs atomically. After that everything runs offline, and your text is never sent anywhere.
-- Once installed it's used by `redact`, `scan` and `clip redact`, adding about 0.2 s. Turn it off for one run with `mirage --no-model redact`, or for good with `"model": false` in `.mirage.json` or the global config.
+- Once installed it's used by `redact`, `scan` and `clip redact`, adding about 0.3 s. Turn it off for one run with `mirage --no-model redact`, or for good with `"model": false` in `.mirage.json` or the global config.
 - If it's installed but broken, mirage redacts with the rules alone and prints `mirage: name model not used (…)`. Run `mirage setup` again to repair it.
 - It doesn't help with lowercase names ("tell dave"), ALL-CAPS names or usernames. Those still rely on the rules.
 
