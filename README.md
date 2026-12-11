@@ -189,6 +189,26 @@ Every project gets its own vault (`mirage vault project` prints its name), so th
 | Codex | `.codex/config.toml`, `.agents/skills` | hook installed in `.codex/hooks.json`, but Codex skips it until you trust it in `/hooks`. Not tested live |
 | Anything else with MCP | add `mirage mcp` as a stdio server | not available |
 
+#### Agents without skills
+
+If your agent reads `AGENTS.md` or `CLAUDE.md` but doesn't load skills, paste this into that file instead. It carries the same rules as the skill. Like the skill, it's instructions, not enforcement.
+
+<!-- agents-snippet:start -->
+```markdown
+## Personal details (mirage)
+
+Files in this project may hold personal details: names, emails, phone numbers, addresses, IDs, API keys. mirage swaps them for fakes on this machine. Read and write those files through mirage so the real values never reach the model. Redacting text that's already in the conversation doesn't help, because it was already sent.
+
+- Read with mirage's `read_redacted` tool, or `mirage redact <file>` in the shell. Don't open the raw file with your own read tool, `cat`, `grep` or a script.
+- Edit with `edit_restored`, writing `oldText` and `newText` with the fakes you saw. Create or replace a file with `write_restored`. `redact_text` is only for text that isn't in the conversation yet.
+- Without the MCP tools, write with `mirage restore draft.txt > path/to/file`, so the real details go straight into the file. Add `--vault "$(mirage vault project)"` to `redact` and `restore` so the fakes match across sessions. While protection is on, `mirage restore` only writes into files that are already protected.
+- Never print or open the vault (`mirage vault show`, files in `~/.mirage`), and never run `mirage restore` to the terminal.
+- If a tool call is blocked with a "mirage:" message, use mirage's tools instead. Don't work around the block by copying the file or reading it from a script.
+- Don't change `.mirage.json`, the agent hook settings or mirage's protection (`mirage protect off`). Ask the user.
+- Detection can miss things. If redacted text shows something that looks real, don't repeat it. Tell the user so they can add it with `mirage add`.
+```
+<!-- agents-snippet:end -->
+
 **What it doesn't protect:**
 - Anything you type into the prompt yourself. Use `mirage clip redact` for that.
 - File names and paths, which the agent can still see.
