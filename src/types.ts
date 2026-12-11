@@ -83,4 +83,8 @@ export interface MirageConfig {
   regions?: Region[];
   /** Use the name model when it's installed. Undefined means yes. */
   model?: boolean;
+  /** Project-relative globs agents may only read through mirage (.mirage.json only). */
+  protect?: string[];
+  /** Files mirage wrote with real details while protection was on (.mirage.json only). */
+  protectWritten?: string[];
 }

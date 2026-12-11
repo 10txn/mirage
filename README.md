@@ -51,7 +51,7 @@ Or try it without installing:
 npx mirage-redact scan notes.txt
 ```
 
-Requires Node 18+.
+Requires Node 20+.
 
 ## Usage
 
@@ -149,6 +149,56 @@ mirage setup --remove     # delete it again
 - If it's installed but broken, mirage redacts with the rules alone and prints `mirage: name model not used (…)`. Run `mirage setup` again to repair it.
 - It doesn't help with lowercase names ("tell dave"), ALL-CAPS names or usernames. Those still rely on the rules.
 
+### Use it with AI agents (Claude Code, Codex, pi…)
+
+Coding agents read your files and send them to the AI company. mirage can sit between the agent and files with personal details in them: the agent reads them through mirage and only ever sees fakes, and when it writes, mirage puts the real details back on disk.
+
+This only works if the text goes through mirage **before** the agent sees it. Redacting something the agent already read doesn't help, because it was already sent.
+
+```bash
+cd your-project
+mirage setup                     # recommended: without the name model, many names in files get through
+mirage agent add claude          # or codex, pi; --global for every project
+mirage protect add "data/**" "*.csv"
+mirage protect on                # block the agent's own file tools on those paths
+mirage protect status
+```
+
+`mirage agent add` registers mirage's MCP server and installs a skill telling the agent how to use it. The server gives the agent five tools:
+
+| Tool | What it does |
+|---|---|
+| `read_redacted` | Reads a file with personal details swapped for fakes. |
+| `scan_file` | Counts the details in a file by type, never showing them. |
+| `edit_restored` | Edits a file using the fakes the agent saw. Everything outside the edit stays byte for byte as it was, and the real details go back on disk. |
+| `write_restored` | Writes a file with the fakes turned back into real details. It only ever returns a summary. |
+| `redact_text` | For text that isn't in the conversation yet. |
+
+Every project gets its own vault (`mirage vault project` prints its name), so the same person has the same fake in every session.
+
+**Read blocking is off until you turn it on.**
+- `mirage protect on` adds a hook that stops the agent's own read, search and shell tools from touching protected paths, and tells it to use mirage instead. Listing file names is still allowed.
+- Files the agent writes through mirage while blocking is on are added to the protected list automatically, because they now hold real details. `protect status` shows them separately.
+- Before it changes any agent settings, mirage shows you the exact change and asks first (`--yes` skips the question).
+- `mirage protect off` and `mirage agent remove` take out exactly what mirage added. If you haven't touched those files since, they go back byte for byte. If you have, mirage removes only its own entries and keeps yours. A JSON file you edited in between may come back re-formatted.
+
+| Agent | MCP server and skill | Read blocking |
+|---|---|---|
+| Claude Code | `.mcp.json`, `.claude/skills` | enforced by a `PreToolUse` hook; tested live |
+| pi | `.pi/mcp.json`, `.agents/skills` | enforced by an extension; tested live. pi loads project files only in projects you trust |
+| Codex | `.codex/config.toml`, `.agents/skills` | hook installed in `.codex/hooks.json`, but Codex skips it until you trust it in `/hooks`. Not tested live |
+| Anything else with MCP | add `mirage mcp` as a stdio server | not available |
+
+**What it doesn't protect:**
+- Anything you type into the prompt yourself. Use `mirage clip redact` for that.
+- File names and paths, which the agent can still see.
+- Details mirage doesn't detect.
+- Reads the hook can't see, like a script the agent writes that opens the file, or shell variables (`cat $F`).
+- Protected files that git already tracks, through `git log -p` or `git show`.
+- A file that changes between mirage's check and its read.
+
+It's a strong guard rail, not a sandbox. Neither the hook nor mirage's own tools let the agent change any `.mirage.json` or the hook settings, or run `mirage protect off`. Every `.mirage.json` above the folder the agent works in applies, so a nested project can't escape its parent's list. Paths are compared the way the disk compares them, so `DATA.CSV` counts as `data.csv` on a Mac. If `.mirage.json` can't be read, tool calls are blocked until it's fixed. But if mirage is moved or uninstalled, the hooks can't run and the agent can read files again. `mirage protect status` tests each hook so you can spot that.
+
 ## What it detects
 
 | Type | Examples |
@@ -219,6 +269,8 @@ mirage **reduces** what you share. It does **not guarantee** that nothing person
 - [x] On-device ML model for better name detection
 - [ ] macOS menu bar app with global hotkeys
 - [ ] Browser extension that redacts as you type into ChatGPT / Claude
+- [x] MCP server, skill and read blocking for AI agents (Claude Code, Codex, pi)
+- [ ] Local API proxy that redacts every request an agent sends
 - [x] Encrypted vaults
 - [x] US and EU (DE, FR, ES, NL, IE) formats
 - [ ] Phone numbering plans for more countries

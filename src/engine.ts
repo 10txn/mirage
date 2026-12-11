@@ -18,6 +18,18 @@ export interface MirageOptions {
   model?: boolean;
   /** The model to run instead of the installed one (for tests). */
   modelRunner?: ModelRunner;
+  /**
+   * The text is the user's own data (e.g. a file read from disk), never mirage's output. A value
+   * that equals an existing fake is then still real and gets its own fake, instead of being left
+   * alone as "already redacted". Default false (chat text may contain fakes pasted back).
+   */
+  sourceIsOriginal?: boolean;
+  /**
+   * The text came from an AI that was shown mirage's fakes. Every known fake is then left as it is,
+   * even when the same value is also the original of another entry (a real "Alice" read from a file
+   * after Bob became Alice). Default false.
+   */
+  keepFakes?: boolean;
 }
 
 export interface Span {
@@ -130,6 +142,9 @@ export class Mirage {
   private readonly fakes: FakeFactory;
   private readonly useModel: boolean;
   private readonly modelRunner?: ModelRunner;
+  private readonly sourceIsOriginal: boolean;
+  private readonly keepFakes: boolean;
+  private lastHits: Array<{ rule: Rule; index: number; length: number }> = [];
 
   constructor(options: MirageOptions = {}) {
     this.vault =
@@ -137,6 +152,8 @@ export class Mirage {
     this.config = mergeConfigs(emptyConfig(), options.config ?? {});
     this.useModel = options.model ?? this.config.model ?? true;
     this.modelRunner = options.modelRunner;
+    this.sourceIsOriginal = options.sourceIsOriginal ?? false;
+    this.keepFakes = options.keepFakes ?? false;
     this.fakes = new FakeFactory(
       (c) => this.vault.isUsed(c) || this.currentText.toLowerCase().includes(c.toLowerCase()),
     );
@@ -237,7 +254,7 @@ export class Mirage {
       if (allow.has(key)) continue;
       if (d.source !== 'custom' && DEFAULT_ALLOW.has(key)) continue;
       // Already a fake from this vault (text redacted twice): leave it alone.
-      if (this.vault.entries.some((e) => e.fake.toLowerCase() === key)) continue;
+      if (!this.sourceIsOriginal && this.vault.entries.some((e) => e.fake.toLowerCase() === key)) continue;
       seen.add(key);
       out.push(d);
     }
@@ -288,8 +305,9 @@ export class Mirage {
       this.currentText = '';
       this.currentPeople = [];
     }
+    const fakes = this.keepFakes ? new Set(this.vault.entries.map((e) => e.fake.toLowerCase())) : undefined;
     const rules: Rule[] = this.vault.entries
-      .filter((e) => e.direction === 'both')
+      .filter((e) => e.direction === 'both' && !fakes?.has(e.original.toLowerCase()))
       .map((e) => ({ from: e.original, to: e.fake, entry: e, caseSensitive: e.caseSensitive }));
     // A restore-only name ("Brown") is still a name straight after a title ("Mr Brown").
     for (const e of this.vault.entries) {
@@ -300,7 +318,31 @@ export class Mirage {
         }
       }
     }
-    return this.toResult(replaceAllOnce(text, rules));
+    const r = replaceAllOnce(text, rules);
+    this.lastHits = r.hits;
+    return this.toResult(r);
+  }
+
+  /**
+   * Like redactAsync, plus where each replacement sits in both texts: `[inStart, inEnd, outStart, outEnd]`.
+   * Lets callers map a position in the redacted text back to the original.
+   */
+  async redactMappedAsync(text: string): Promise<ReplaceResult & { model: ModelUse; map: Array<[number, number, number, number]> }> {
+    const { detections, model } = await this.detectAsync(text);
+    this.lastHits = [];
+    const result = this.redactWith(text, detections);
+    const kept = [...this.lastHits].sort((a, b) => a.index - b.index);
+    const map: Array<[number, number, number, number]> = [];
+    let cursor = 0;
+    let shift = 0;
+    for (const h of kept) {
+      if (h.index < cursor) continue; // dropped as an overlap
+      const outStart = h.index + shift;
+      map.push([h.index, h.index + h.length, outStart, outStart + h.rule.to.length]);
+      shift += h.rule.to.length - h.length;
+      cursor = h.index + h.length;
+    }
+    return { ...result, model, map };
   }
 
   /** Swap fakes back to the real details. */

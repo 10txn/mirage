@@ -1,6 +1,6 @@
 /**
  * Score name, place and organisation detection against a hand-labelled set of realistic
- * messages (eval/names/messages.jsonl). See docs/specs/mir-8-ner-model/02-spec.html, Definitions.
+ * messages (eval/names/messages.jsonl). Definitions are in the MIR-8 spec.
  *
  *   npm run eval:names               rules only, plus rules + model when it's installed
  *   npm run eval:names -- --verbose  also list every miss and false positive
