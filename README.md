@@ -307,6 +307,8 @@ npm test
 npm run dev -- redact some.txt
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for adding a detector, tests, and reporting security issues.
+
 ## License
 
 [MIT](LICENSE). Provided as is, with no warranty.
