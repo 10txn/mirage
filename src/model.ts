@@ -4,7 +4,6 @@ import { pathToFileURL } from 'node:url';
 import { mirageHome } from './files.js';
 import type { EntityType } from './types.js';
 
-/** The model and runtime `mirage setup` installs. Changing any of this needs sign-off (see the MIR-8 spec). */
 export const MODEL_PIN = {
   repo: 'Xenova/bert-base-NER',
   revision: '8e892123e8b7c2c0c2bd1dcb598b7d244c4e53aa',
@@ -43,7 +42,6 @@ export type ModelStatus =
   | { state: 'missing' }
   | { state: 'broken'; reason: string };
 
-/** Cheap check: manifest, pinned file sizes and the runtime entry file. No hashing. */
 export function modelStatus(dir = installDir(), pin: ModelPin = MODEL_PIN): ModelStatus {
   if (!existsSync(dir)) return { state: 'missing' };
   const manifestFile = join(dir, 'manifest.json');
@@ -69,18 +67,12 @@ export function modelStatus(dir = installDir(), pin: ModelPin = MODEL_PIN): Mode
   return { state: 'installed', revision: pin.revision, bytes };
 }
 
-// ---------------------------------------------------------------------------
-// Detection
-// ---------------------------------------------------------------------------
-
-/** One tag from a token-classification model. `index` counts wordpieces from 1 ([CLS] is 0). */
 export interface Tag {
   entity: string;
   score: number;
   index: number;
 }
 
-/** What the detector needs from a model: wordpieces for a text, and tags for the same text. */
 export interface ModelBackend {
   tokenize(text: string): string[];
   tag(text: string): Promise<Tag[]>;
@@ -108,7 +100,6 @@ const CODE_BEFORE_RE = /[\p{L}\p{N}_$)]\.$/u;
 const LEFT_WORD_RE = /[\p{L}\p{N}'’-]/u;
 const RIGHT_WORD_RE = /[\p{L}\p{N}]/u;
 
-/** Character offsets of each wordpiece, or null where it can't be placed. */
 export function alignPieces(text: string, pieces: string[]): Array<[number, number] | null> {
   const out: Array<[number, number] | null> = [];
   let cur = 0;
@@ -118,8 +109,7 @@ export function alignPieces(text: string, pieces: string[]): Array<[number, numb
       out.push(null);
       continue;
     }
-    // Pieces come in order, so the next occurrence is the right one. Fall back to ignoring case
-    // with a regex, which keeps offsets in the original string ("İ".toLowerCase() is longer).
+
     let at = text.indexOf(w, cur);
     let len = w.length;
     if (at === -1) {
@@ -141,7 +131,6 @@ export function alignPieces(text: string, pieces: string[]): Array<[number, numb
   return out;
 }
 
-/** Spans in one model-sized piece of text, with offsets relative to it. */
 async function spansIn(text: string, backend: ModelBackend): Promise<ModelSpan[]> {
   const pos = alignPieces(text, backend.tokenize(text));
   const tags = await backend.tag(text);
@@ -156,8 +145,7 @@ async function spansIn(text: string, backend: ModelBackend): Promise<ModelSpan[]
     while (s > 0 && LEFT_WORD_RE.test(text[s - 1])) s--;
     while (e < text.length && RIGHT_WORD_RE.test(text[e])) e++;
     const prev = out[out.length - 1];
-    // Same type and overlapping (pieces of one word): one span. An I- tag one space or hyphen
-    // after the span continues it ("Market Harborough"); a newline or a B- tag starts a new one.
+
     const gap = prev && prev.type === type ? text.slice(prev.end, s) : undefined;
     if (prev && gap !== undefined && (s < prev.end || gap === '' || (bio === 'I' && /^[ -]$/.test(gap)))) prev.end = Math.max(prev.end, e);
     else out.push({ type, start: s, end: e });
@@ -169,7 +157,6 @@ async function spansIn(text: string, backend: ModelBackend): Promise<ModelSpan[]
   return out.filter((sp) => sp.end > sp.start);
 }
 
-/** Window start/end piece indexes: at most WINDOW pieces, OVERLAP shared, never starting mid-word. */
 export function windows(pieces: string[], size = WINDOW, overlap = OVERLAP): Array<[number, number]> {
   if (pieces.length <= size) return [[0, pieces.length]];
   const out: Array<[number, number]> = [];
@@ -205,12 +192,11 @@ function keep(text: string, sp: ModelSpan): boolean {
   if (ACRONYM_RE.test(value)) return false;
   const words = value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   if (words.length > 0 && words.every((w) => GENERIC_WORDS.has(w))) return false;
-  // Part of code, not prose: "UserList.render", "Parser(", "obj.Field".
+
   if (CODE_AFTER_RE.test(text.slice(sp.end, sp.end + 2)) || CODE_BEFORE_RE.test(text.slice(Math.max(0, sp.start - 2), sp.start))) return false;
   return true;
 }
 
-/** Names, places and organisations the model finds, with character offsets into `text`. */
 export async function detectWithModel(text: string, backend: ModelBackend): Promise<ModelSpan[]> {
   if (!text.trim()) return [];
   const pieces = backend.tokenize(text);
@@ -227,7 +213,7 @@ export async function detectWithModel(text: string, backend: ModelBackend): Prom
       let j = b - 1;
       while (j > i && !pos[j]) j--;
       if (i >= b || !pos[i] || !pos[j]) continue;
-      // Start at the beginning of the word, end at the end of the window's last word.
+
       let from = pos[i]![0];
       while (from > 0 && LEFT_WORD_RE.test(text[from - 1])) from--;
       let to = pos[j]![1];
@@ -239,10 +225,6 @@ export async function detectWithModel(text: string, backend: ModelBackend): Prom
   }
   return mergeSpans(spans).filter((sp) => keep(text, sp));
 }
-
-// ---------------------------------------------------------------------------
-// Loading the installed model
-// ---------------------------------------------------------------------------
 
 interface Runtime {
   env: Record<string, unknown>;
@@ -256,7 +238,6 @@ interface NerPipeline {
 
 const loaded = new Map<string, Promise<ModelBackend>>();
 
-/** Load the installed model once per process. Never touches the network. */
 export function loadModel(dir = installDir(), pin: ModelPin = MODEL_PIN): Promise<ModelBackend> {
   let p = loaded.get(dir);
   if (!p) {
@@ -276,12 +257,10 @@ export function loadModel(dir = installDir(), pin: ModelPin = MODEL_PIN): Promis
   return p;
 }
 
-/** Runs the model for the engine. `detect` returns null when no model is installed. */
 export interface ModelRunner {
   detect(text: string): Promise<ModelSpan[] | null>;
 }
 
-/** The installed model, if any. Throws with a short reason when it's broken or fails. */
 export function installedModel(dir = installDir()): ModelRunner {
   return {
     async detect(text) {
@@ -303,13 +282,11 @@ export function installedModel(dir = installDir()): ModelRunner {
   };
 }
 
-/** A short reason: first line, paths shown relative to the install dir. */
 function firstLine(e: unknown, dir: string): string {
   const msg = (e instanceof Error ? e.message : String(e)).split('\n')[0];
   return msg.split(dir + sep).join('').split(dir).join('').replace(/\s+/g, ' ').trim().slice(0, 200);
 }
 
-/** A runner backed by any ModelBackend (used by tests and the evaluation). */
 export function runnerFor(backend: ModelBackend): ModelRunner {
   return { detect: (text) => detectWithModel(text, backend) };
 }

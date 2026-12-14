@@ -16,11 +16,11 @@ import type { Vault } from './vault.js';
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 export interface McpOptions {
-  /** Project root; default: found from the working directory. */
+
   root?: string;
-  /** Vault name; default: the project vault. */
+
   vault?: string;
-  /** false turns the name model off. */
+
   model?: boolean;
   version?: string;
 }
@@ -30,7 +30,6 @@ export interface ToolText {
   isError?: boolean;
 }
 
-/** Read a file as UTF-8 text, refusing big, binary or badly encoded files. */
 function readText(abs: string, shown: string): string {
   const size = statSync(abs).size;
   if (size > MAX_FILE_BYTES) throw new Error(`${shown} is too big (${Math.round(size / 1024 / 1024)} MB; the limit is 5 MB)`);
@@ -43,7 +42,6 @@ function readText(abs: string, shown: string): string {
   }
 }
 
-/** Write via a temporary file and rename, keeping an existing file's permissions. */
 function writeText(abs: string, text: string): void {
   const mode = existsSync(abs) ? statSync(abs).mode & 0o777 : undefined;
   mkdirSync(dirname(abs), { recursive: true });
@@ -58,13 +56,8 @@ function writeText(abs: string, text: string): void {
   }
 }
 
-/**
- * Map positions in redacted text back to the original, from the redaction's replacement map.
- * Returns undefined when the map doesn't explain the two texts exactly. The returned function
- * gives undefined for a position strictly inside a replaced detail.
- */
 export function rawOffsets(raw: string, redacted: string, map: Array<[number, number, number, number]>): ((pos: number) => number | undefined) | undefined {
-  // Check the map: the text between replacements must be identical in both.
+
   let inPos = 0;
   let outPos = 0;
   for (const [is, ie, os, oe] of map) {
@@ -90,17 +83,12 @@ function count(n: number, one: string): string {
   return `${n} ${one}${n === 1 ? '' : 's'}`;
 }
 
-/** Tell the agent (and so the user) when names are only found by the rules. `off`: turned off on purpose. */
 function modelNote(model: ModelUse, off = false): string {
   if (model.error) return ` (name model not used: ${model.error}; names may get through)`;
   if (!model.used && !off) return ' (name model not installed, so some names and places may get through; the user can run "mirage setup")';
   return '';
 }
 
-/**
- * The mirage tools, independent of the MCP transport so tests and the server share them.
- * Real values never appear in anything these return.
- */
 export class MirageTools {
   readonly root: string;
   readonly vaultName: string;
@@ -112,13 +100,10 @@ export class MirageTools {
     this.model = options.model;
   }
 
-  /** The name model is turned off on purpose (--no-model or "model": false). */
   private modelOff(): boolean {
     return this.model === false || loadConfig(this.root).model === false;
   }
 
-  /** `fromDisk`: the text is a file's real content, so nothing in it is one of mirage's fakes. */
-  /** fromDisk: real data from a file. Otherwise the text is the agent's, which may hold fakes it was shown. */
   private engine(vault: Vault, fromDisk = false): Mirage {
     return new Mirage({
       vault,
@@ -129,7 +114,6 @@ export class MirageTools {
     });
   }
 
-  /** Redact a whole file with the project vault. */
   private async redactFile(vault: Vault, abs: string, shown: string) {
     const raw = readText(abs, shown);
     const engine = this.engine(vault, true);
@@ -178,7 +162,6 @@ export class MirageTools {
     });
   }
 
-  /** Note a file mirage wrote real details into, when protection is on. Returns a sentence for the result. */
   private rememberWritten(rel: string): string {
     if (!protectionOn(this.root)) return '';
     const list = readProtectList(this.root);
@@ -190,10 +173,6 @@ export class MirageTools {
     return ' It now holds real details, so it was added to the protected files.';
   }
 
-  /**
-   * Restore text the agent wrote for a file. Refuses when the text contains a fake that is also
-   * ordinary text in the file's current content: mirage can't tell which one the agent means.
-   */
   private restoreFor(engine: Mirage, text: string, current: string | undefined, shown: string) {
     const r = engine.restore(text);
     if (current !== undefined) {
@@ -208,7 +187,6 @@ export class MirageTools {
     return r;
   }
 
-  /** A file mirage may write real details into: never one that controls protection. */
   private writable(path: string): SafePath {
     const p = resolveSafe(this.root, path);
     if (isGuardedFile(this.root, p.abs)) {
@@ -246,7 +224,7 @@ export class MirageTools {
       if (start === undefined || end === undefined) {
         throw new Error(`oldText starts or ends inside a replaced detail in ${p.rel}; include the whole word. Nothing was changed.`);
       }
-      // Everything outside the edit is copied from the original bytes; only the new text is restored.
+
       const mid = this.restoreFor(this.engine(vault), newText, raw, p.rel);
       writeText(p.abs, raw.slice(0, start) + mid.text + raw.slice(end));
       return { text: `Edited ${p.rel} (${count(mid.replacements.length, 'detail')} restored).${this.rememberWritten(p.rel)}` };
@@ -259,7 +237,6 @@ Read files that may hold personal details with read_redacted instead of your own
 To change such a file, use edit_restored (oldText/newText use the fakes you saw) or write_restored: mirage puts the real details back on disk.
 Never try to see the real values. Text already in the conversation has already been sent, so redacting it later doesn't help.`;
 
-/** Build the MCP server with mirage's tools. */
 export function createServer(tools: MirageTools, version = '0.0.0'): McpServer {
   const server = new McpServer({ name: 'mirage', version }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
   const wrap = async (fn: () => Promise<ToolText>) => {
@@ -330,7 +307,6 @@ export function createServer(tools: MirageTools, version = '0.0.0'): McpServer {
   return server;
 }
 
-/** `mirage mcp`: serve the tools over stdio until the client goes away. */
 export function serve(options: McpOptions = {}): void {
   const tools = new MirageTools(options);
   serveStdio(() => createServer(tools, options.version));

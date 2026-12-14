@@ -10,13 +10,12 @@ export const AGENTS: AgentName[] = ['claude', 'codex', 'pi'];
 export interface ProtectList {
   globs: string[];
   written: string[];
-  /** Match without regard to letter case (the disk ignores it, as on macOS). */
+
   ignoreCase?: boolean;
 }
 
 export type Decision = { allow: true } | { allow: false; reason: string };
 
-/** A tool call, in a shape shared by every agent. */
 export interface ToolCall {
   tool: string;
   input: Record<string, unknown>;
@@ -26,10 +25,6 @@ export interface ToolCall {
 const ALLOW: Decision = { allow: true };
 const EMPTY: ProtectList = { globs: [], written: [] };
 
-/**
- * Protect lists from a project's .mirage.json (only that file: they're project-relative).
- * Throws when the file means to protect something but can't be read, so the hook can fail closed.
- */
 export function readProtectList(root: string): ProtectList {
   const file = join(root, '.mirage.json');
   if (!existsSync(file)) return EMPTY;
@@ -56,7 +51,6 @@ export function readProtectList(root: string): ProtectList {
   return { globs: list('protect'), written: list('protectWritten') };
 }
 
-/** On-disk path: links resolved, letter case as stored. Works for paths that don't exist yet. */
 const real = canonicalPath;
 
 function expandHome(p: string): string {
@@ -67,13 +61,12 @@ function absPath(cwd: string, p: string): string {
   return real(resolve(cwd, expandHome(p)));
 }
 
-/** Everything the checks need about one project, worked out once per tool call. */
 interface Ctx {
   root: string;
   list: ProtectList;
   home: string;
   guarded: Set<string>;
-  /** Fold letter case when the disk ignores it. */
+
   fold: (p: string) => string;
 }
 
@@ -88,7 +81,6 @@ function inHome(ctx: Ctx, abs: string): boolean {
   return isInside(ctx.home, ctx.fold(abs));
 }
 
-/** A file that controls protection: the guarded settings, or any .mirage.json. */
 function isGuarded(ctx: Ctx, abs: string): boolean {
   const f = ctx.fold(abs);
   return ctx.guarded.has(f) || basename(f) === ctx.fold('.mirage.json');
@@ -106,7 +98,6 @@ function relOf(ctx: Ctx, abs: string): string | undefined {
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
 const WALK_LIMIT = 50_000;
 
-/** Does this folder (project-relative, '' for the root) contain any protected file? */
 export function folderHasProtected(root: string, relDir: string, list: ProtectList): boolean {
   if (isProt(relDir, list) && relDir !== '') return true;
   const f = list.ignoreCase ? (x: string) => x.toLowerCase() : (x: string) => x;
@@ -123,7 +114,7 @@ export function folderHasProtected(root: string, relDir: string, list: ProtectLi
       continue;
     }
     for (const e of entries) {
-      if (++seen > WALK_LIMIT) return true; // Too big to check: assume the worst.
+      if (++seen > WALK_LIMIT) return true;
       const rel = d ? `${d}/${e.name}` : e.name;
       if (list.globs.some((g) => matchesGlob(rel, g, list.ignoreCase))) return true;
       if (e.isDirectory() && !SKIP_DIRS.has(e.name)) stack.push(rel);
@@ -132,7 +123,6 @@ export function folderHasProtected(root: string, relDir: string, list: ProtectLi
   return false;
 }
 
-/** Split a shell command into words. Handles quotes and escapes; operators become separate words. */
 export function shellWords(command: string): string[] {
   const words: string[] = [];
   let cur = '';
@@ -162,7 +152,7 @@ export function shellWords(command: string): string[] {
       push();
       words.push(c);
     } else if (c === '`' || (c === '$' && command[i + 1] === '(')) {
-      // Command substitution: treat as a word break; its inner words are still checked.
+
       push();
       if (c === '$') i++;
     } else {
@@ -174,7 +164,6 @@ export function shellWords(command: string): string[] {
   return words;
 }
 
-/** Shell brace expansion: "{data,src}/x" → ["data/x", "src/x"]. Quoting is ignored, which only checks more. */
 export function expandBraces(word: string, limit = 256): string[] {
   let depth = 0;
   let start = -1;
@@ -235,7 +224,6 @@ function segmentRegExp(part: string, ignoreCase: boolean): RegExp {
   return new RegExp(`^${re}$`, ignoreCase ? 'i' : '');
 }
 
-/** Every existing path an absolute shell glob matches, or undefined when there are too many to check. */
 function expandGlob(pattern: string, ignoreCase: boolean): string[] | undefined {
   const parts = pattern.split('/');
   const first = parts.findIndex((p) => GLOB_CHARS.test(p));
@@ -252,7 +240,7 @@ function expandGlob(pattern: string, ignoreCase: boolean): string[] | undefined 
       }
     };
     if (part === '**') {
-      // globstar: this folder and every folder below it.
+
       const stack = [...current];
       while (stack.length) {
         const d = stack.pop()!;
@@ -283,20 +271,18 @@ function expandGlob(pattern: string, ignoreCase: boolean): string[] | undefined 
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const WRAPPERS = new Set(['sudo', 'doas', 'command', 'exec', 'time', 'nice', 'nohup', 'env', 'xargs', 'stdbuf', 'builtin']);
 const SEARCH_CMDS = new Set(['rg', 'ag', 'ack', 'grep', 'egrep', 'fgrep', 'git']);
-/** Commands that only ever touch names, so naming a protected folder is fine. */
+
 const NAME_ONLY = new Set(['ls', 'cd', 'pushd', 'popd', 'tree', 'du', 'mkdir', 'rmdir', 'stat', 'test', '[', '[[', 'file', 'realpath', 'readlink', 'dirname', 'basename', 'echo', 'printf', 'touch', 'pwd', 'find', 'fd', 'fdfind', 'exa', 'eza']);
 const GIT_NAME_ONLY = new Set(['status', 'add', 'ls-files', 'check-ignore']);
-/** Commands that copy or bundle a whole folder: refused even on the project root when it holds protected files. */
+
 const BULK = new Set(['cp', 'mv', 'ln', 'rsync', 'scp', 'rclone', 'tar', 'bsdtar', 'zip', '7z', '7za', 'cpio', 'ditto', 'gzip', 'xz', 'zstd']);
-/** Commands that only read mirage's settings files, never change them. */
+
 const READ_ONLY = new Set(['cat', 'head', 'tail', 'less', 'more', 'bat', 'grep', 'egrep', 'fgrep', 'rg', 'jq', 'wc', 'diff', 'cmp', 'ls', 'stat', 'file', 'test', '[']);
 
-/** Options whose next word is a pattern, not a file. */
 const PATTERN_OPTS = new Set(['-name', '-iname', '-path', '-ipath', '-wholename', '-iwholename', '-regex', '-iregex', '-lname', '-ilname', '--include', '--exclude', '--exclude-dir', '-g', '--glob', '-e', '--regexp']);
 
 const cmdName = (w: string | undefined) => (w ?? '').split('/').pop()!;
 
-/** The arguments after `mirage` when this simple command runs mirage, else undefined. */
 function mirageArgs(seg: string[]): string[] | undefined {
   const i = seg.findIndex((w) => !ASSIGN.test(w));
   if (i < 0) return undefined;
@@ -310,7 +296,6 @@ function mirageArgs(seg: string[]): string[] | undefined {
   return undefined;
 }
 
-/** mirage's subcommand words, skipping options and the value of -v/--vault. */
 function mirageSub(args: string[]): string[] {
   const out: string[] = [];
   for (let k = 0; k < args.length; k++) {
@@ -325,7 +310,6 @@ function mirageSub(args: string[]): string[] {
   return out;
 }
 
-/** Words of one simple command that may name files to read, skipping mirage's own safe ways in. */
 function pathWords(seg: string[]): string[] {
   const i = seg.findIndex((w) => !ASSIGN.test(w));
   if (i < 0) return [];
@@ -336,7 +320,7 @@ function pathWords(seg: string[]): string[] {
   for (let k = 0; k < args.length; k++) {
     const w = args[k];
     if (w === '<' || w === '>' || w === '>>') {
-      // "mirage restore x > file" writes real details into a file; mirageDecision checks that file.
+
       if (w !== '<' && sub === 'restore') k++;
       continue;
     }
@@ -344,7 +328,7 @@ function pathWords(seg: string[]): string[] {
       k++;
       continue;
     }
-    // "mirage redact <file>" prints fakes only; that's the safe way to read a protected file.
+
     if (sub === 'redact') continue;
     out.push(w);
   }
@@ -377,7 +361,6 @@ function denyGuard(what: string): Decision {
   };
 }
 
-/** mirage commands that would show real details or turn protection off. */
 function mirageDecision(args: string[], seg: string[], ctx: Ctx, bases: string[]): Decision {
   const [s1, s2] = mirageSub(args);
   if (s1 === 'restore') {
@@ -413,7 +396,6 @@ function isDir(abs: string): boolean {
   }
 }
 
-/** Check one path a shell command names. */
 function shellPath(abs: string, word: string, ctx: Ctx, cmd: string, args: string[]): Decision {
   if (inHome(ctx, abs)) return denyHome(word);
   if (isGuarded(ctx, abs)) {
@@ -424,18 +406,16 @@ function shellPath(abs: string, word: string, ctx: Ctx, cmd: string, args: strin
   if (rel === undefined) return ALLOW;
   if (rel !== '' && isProt(rel, ctx.list)) return deny(word);
   const nameOnly = NAME_ONLY.has(cmd) || (cmd === 'git' && GIT_NAME_ONLY.has(args.find((a) => !a.startsWith('-')) ?? ''));
-  // A folder holding protected files: fine to list, not to copy, archive or read as a whole.
-  // The project root itself is only refused for bulk copies, since build tools take "." all the time.
+
   if (!nameOnly && (rel !== '' || BULK.has(cmd)) && isDir(abs) && folderHasProtected(ctx.root, rel, ctx.list)) return denyFolder(rel);
   return ALLOW;
 }
 
-/** The command a simple command really runs, past assignments and wrappers like sudo. */
 function commandOf(seg: string[]): { cmd: string; args: string[] } {
   let i = 0;
   while (i < seg.length && (ASSIGN.test(seg[i]) || WRAPPERS.has(cmdName(seg[i])))) {
     i++;
-    while (i < seg.length && seg[i].startsWith('-')) i++; // options of the wrapper
+    while (i < seg.length && seg[i].startsWith('-')) i++;
   }
   return { cmd: cmdName(seg[i]), args: seg.slice(i + 1) };
 }
@@ -447,8 +427,7 @@ function shellDecision(command: string, ctx: Ctx, cwd: string): Decision {
     if (['|', '&', ';', '(', ')'].includes(w)) segs.push([]);
     else segs[segs.length - 1].push(w);
   }
-  // Every folder the command may be in when a word runs: where it started, and every `cd` it makes.
-  // Checking each word against all of them is stricter than the shell, never looser.
+
   const bases = [cwd];
   for (const seg of segs) {
     const { cmd, args } = commandOf(seg);
@@ -468,7 +447,7 @@ function shellDecision(command: string, ctx: Ctx, cwd: string): Decision {
       const d = mirageDecision(margs, seg, ctx, bases);
       if (!d.allow) return d;
     }
-    // Redirect targets: writing into mirage's settings or folder.
+
     for (let k = 0; k < seg.length - 1; k++) {
       if (seg[k] !== '>' && seg[k] !== '>>') continue;
       for (const b of bases) {
@@ -477,12 +456,12 @@ function shellDecision(command: string, ctx: Ctx, cwd: string): Decision {
         if (inHome(ctx, abs)) return denyHome(seg[k + 1]);
       }
     }
-    // Candidate paths: every word, the part after "=" in --opt=value, after ":" in HEAD:path, braces expanded.
+
     const candidates = new Set<string>();
     for (const w of pathWords(seg)) {
       if (!w || '|&;()<>'.includes(w)) continue;
       const eq = w.indexOf('=');
-      if (eq > 0 && PATTERN_OPTS.has(w.slice(0, eq))) continue; // --exclude-dir=data is a pattern, not a path
+      if (eq > 0 && PATTERN_OPTS.has(w.slice(0, eq))) continue;
       const forms = [w];
       if (eq > 0 && eq < w.length - 1) forms.push(w.slice(eq + 1));
       const colon = w.indexOf(':');
@@ -492,7 +471,7 @@ function shellDecision(command: string, ctx: Ctx, cwd: string): Decision {
     for (const w of candidates) {
       for (const [n, b] of bases.entries()) {
         const abs = absPath(b, w);
-        // In a folder the command cd's into, only words naming something there count ("cd data && ls" is fine).
+
         if (n > 0 && !GLOB_CHARS.test(w) && !existsSync(abs)) continue;
         if (GLOB_CHARS.test(w)) {
           const hits = expandGlob(abs, !!ctx.list.ignoreCase);
@@ -509,7 +488,6 @@ function shellDecision(command: string, ctx: Ctx, cwd: string): Decision {
     }
   }
 
-  // Recursive searches, and file lists piped into xargs or a read loop, over folders holding protected files.
   const feedsReader = words.some((w, k) => ['xargs', 'parallel'].includes(cmdName(w)) || (w === 'read' && words.slice(0, k).includes('while')));
   for (const seg of segs) {
     const { cmd, args } = commandOf(seg);
@@ -525,7 +503,7 @@ function shellDecision(command: string, ctx: Ctx, cwd: string): Decision {
       if (PATTERN_OPTS.has(args[k])) k++;
       else if (!args[k].startsWith('-') && !'<>'.includes(args[k])) plain.push(args[k]);
     }
-    // grep's first plain argument is the pattern; find's paths come before the first expression.
+
     let dirs: string[];
     if (cmd === 'find') {
       const firstExpr = args.findIndex((a) => a.startsWith('-') || a === '(' || a === '!');
@@ -546,7 +524,6 @@ function shellDecision(command: string, ctx: Ctx, cwd: string): Decision {
   return ALLOW;
 }
 
-/** Paths named in an apply_patch body ("*** Update File: path" and friends). */
 function patchPaths(patch: string): string[] {
   const out: string[] = [];
   for (const m of patch.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/gm)) out.push((m[1] ?? m[2]).trim());
@@ -557,7 +534,6 @@ const FILE_KEYS = ['file_path', 'path', 'notebook_path', 'filePath', 'file'];
 const LIST_TOOLS = new Set(['glob', 'ls', 'find', 'list', 'listdir', 'list_directory']);
 const READ_TOOLS = new Set(['read', 'read_file', 'view', 'view_file', 'cat', 'grep', 'search']);
 
-/** Check one path a non-shell tool names. */
 function toolPath(ctx: Ctx, cwd: string, p: string, reads: boolean): Decision {
   const abs = absPath(cwd, p);
   if (inHome(ctx, abs)) return denyHome(p);
@@ -567,7 +543,6 @@ function toolPath(ctx: Ctx, cwd: string, p: string, reads: boolean): Decision {
   return ALLOW;
 }
 
-/** A .mirage.json that couldn't be read; `root` is the folder holding it. */
 export class ProtectConfigError extends Error {
   constructor(
     message: string,
@@ -577,11 +552,6 @@ export class ProtectConfigError extends Error {
   }
 }
 
-/**
- * Every folder at or above `cwd` holding a .mirage.json, nearest first, with its protect list.
- * All of them apply. Stopping at the nearest one would let an agent escape its project's list
- * by making a folder with its own .git or .mirage.json and working from there.
- */
 export function protectScopes(cwd: string): { root: string; list: ProtectList }[] {
   const out: { root: string; list: ProtectList }[] = [];
   for (let dir = real(resolve(cwd)); ; dir = dirname(dir)) {
@@ -596,10 +566,6 @@ export function protectScopes(cwd: string): { root: string; list: ProtectList }[
   }
 }
 
-/**
- * Should this tool call be allowed? Checks the protect list of every .mirage.json at or above the
- * call's folder, or only `root`'s when one is given.
- */
 export function decide(call: ToolCall, root?: string, list?: ProtectList): Decision {
   if (root !== undefined) return decideIn(call, root, list ?? readProtectList(root));
   for (const scope of protectScopes(call.cwd)) {
@@ -639,8 +605,8 @@ function decideIn(call: ToolCall, root: string, list: ProtectList): Decision {
     if (rel !== undefined && isDir(abs) && folderHasProtected(ctx.root, rel, ctx.list)) return denyFolder(rel);
     return ALLOW;
   }
-  if (LIST_TOOLS.has(lower)) return ALLOW; // File names only, never contents.
-  // Read, Edit, Write, NotebookEdit, MultiEdit and any other tool: check every path-like argument.
+  if (LIST_TOOLS.has(lower)) return ALLOW;
+
   const values: string[] = [];
   for (const k of FILE_KEYS) if (typeof input[k] === 'string') values.push(input[k] as string);
   if (values.length === 0) {
@@ -653,7 +619,6 @@ function decideIn(call: ToolCall, root: string, list: ProtectList): Decision {
   return ALLOW;
 }
 
-/** Turn an agent's hook payload into a ToolCall. */
 export function parsePayload(agent: AgentName, payload: unknown): ToolCall {
   const p = (payload ?? {}) as Record<string, unknown>;
   const cwd = typeof p.cwd === 'string' && isAbsolute(p.cwd) ? p.cwd : process.cwd();
@@ -663,7 +628,6 @@ export function parsePayload(agent: AgentName, payload: unknown): ToolCall {
   return { tool: String(p.tool_name ?? ''), input: (p.tool_input ?? {}) as Record<string, unknown>, cwd };
 }
 
-/** What a hook prints and its exit code, in the agent's own format. */
 export function hookResponse(agent: AgentName, d: Decision): { stdout: string; stderr: string; code: number } {
   if (d.allow) return { stdout: '', stderr: '', code: 0 };
   if (agent === 'pi') return { stdout: '', stderr: d.reason, code: 2 };
@@ -676,12 +640,11 @@ export function hookResponse(agent: AgentName, d: Decision): { stdout: string; s
   };
 }
 
-/** `mirage hook <agent>`: read the payload on stdin, answer in the agent's format. Fails open on bad input. */
 export async function runHook(agent: AgentName, stdin: string): Promise<{ stdout: string; stderr: string; code: number }> {
   let call: ToolCall;
   try {
     const payload = JSON.parse(stdin) as Record<string, unknown>;
-    // `mirage protect status` sends this to prove the installed hook runs and can block.
+
     if (payload && payload.mirage_selftest === true) return hookResponse(agent, { allow: false, reason: 'mirage: self-test' });
     call = parsePayload(agent, payload);
   } catch (e) {
@@ -691,7 +654,7 @@ export async function runHook(agent: AgentName, stdin: string): Promise<{ stdout
     return hookResponse(agent, decide(call));
   } catch (e) {
     if (e instanceof ProtectConfigError) {
-      // Fail closed: a broken .mirage.json must not quietly switch protection off. The file itself stays editable.
+
       if (call.tool.toLowerCase().startsWith('mcp__mirage__') || editsMirageJson(call, e.root)) return hookResponse(agent, ALLOW);
       return hookResponse(agent, {
         allow: false,
@@ -702,7 +665,6 @@ export async function runHook(agent: AgentName, stdin: string): Promise<{ stdout
   }
 }
 
-/** A non-shell tool call whose only file is the project's .mirage.json. */
 function editsMirageJson(call: ToolCall, root: string): boolean {
   const fold = ignoresCase(root) ? (x: string) => x.toLowerCase() : (x: string) => x;
   const target = fold(real(join(root, '.mirage.json')));

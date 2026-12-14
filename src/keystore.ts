@@ -4,12 +4,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensurePrivateDir, mirageHome, writePrivateFile } from './files.js';
 
-/**
- * Where a vault's encryption key comes from.
- * - keychain: a random key in the OS keychain (macOS Keychain, libsecret, or DPAPI on Windows)
- * - file: a random key in ~/.mirage/key, for machines with no keychain
- * - passphrase: derived from MIRAGE_PASSPHRASE with scrypt
- */
 export type KeySource = 'keychain' | 'file' | 'passphrase';
 
 export const KEY_SOURCES: readonly KeySource[] = ['keychain', 'file', 'passphrase'];
@@ -17,7 +11,7 @@ export const KEY_SOURCES: readonly KeySource[] = ['keychain', 'file', 'passphras
 export interface WriteKey {
   source: KeySource;
   key: Buffer;
-  /** scrypt salt, for passphrase keys only. */
+
   salt?: Buffer;
 }
 
@@ -26,7 +20,7 @@ const KEY_HEX_RE = /^[0-9a-f]{64}$/;
 const SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
 function keychainService(): string {
-  // Overridable so tests and development never touch the real entry.
+
   return process.env.MIRAGE_KEYCHAIN_SERVICE || 'mirage';
 }
 
@@ -53,7 +47,6 @@ function dpapiFile(): string {
   return join(mirageHome(), 'key.dpapi');
 }
 
-/** Read the key from the OS keychain. Undefined if it is missing or there is no keychain. */
 function readKeychain(): string | undefined {
   try {
     let value: string;
@@ -72,7 +65,6 @@ function readKeychain(): string | undefined {
   }
 }
 
-/** Store the key in the OS keychain. The key is passed on stdin, never on the command line. */
 function writeKeychain(hex: string): void {
   if (process.platform === 'darwin') {
     run('security', ['-i'], `add-generic-password -U -s ${keychainService()} -a ${ACCOUNT} -l "mirage vault key" -w ${hex}\n`);
@@ -96,7 +88,6 @@ function readKeyFile(): string | undefined {
   return value;
 }
 
-// Cached per process and per MIRAGE_HOME, so the keychain is asked once per run.
 const cache = new Map<string, Buffer | null>();
 
 function cached(name: string, compute: () => Buffer | undefined): Buffer | undefined {
@@ -105,7 +96,6 @@ function cached(name: string, compute: () => Buffer | undefined): Buffer | undef
   return cache.get(id) ?? undefined;
 }
 
-/** The keychain key, created on first use. Undefined if this machine has no usable keychain. */
 function keychainKey(create: boolean): Buffer | undefined {
   return cached(`keychain:${create}`, () => {
     let hex = readKeychain();
@@ -115,7 +105,7 @@ function keychainKey(create: boolean): Buffer | undefined {
       } catch {
         return undefined;
       }
-      // Read it back: a keychain that accepts writes but can't return them is no use.
+
       hex = readKeychain();
     }
     return hex ? Buffer.from(hex, 'hex') : undefined;
@@ -141,14 +131,8 @@ function passphraseKey(salt: Buffer): Buffer {
   return cached(id, () => scryptSync(pass, salt, 32, SCRYPT))!;
 }
 
-// One salt per process, so repeated saves don't re-run scrypt.
 let writeSalt: Buffer | undefined;
 
-/**
- * The key new vault writes use: MIRAGE_PASSPHRASE if set, otherwise the OS keychain,
- * falling back to a key file when there is no keychain. MIRAGE_KEY_STORE=keychain|file
- * forces one store.
- */
 export function keyForWriting(): WriteKey {
   if (process.env.MIRAGE_PASSPHRASE) {
     writeSalt ??= randomBytes(16);
@@ -166,7 +150,6 @@ export function keyForWriting(): WriteKey {
   return { source: 'file', key: fileKey(true)! };
 }
 
-/** The key needed to read a vault written with this source. */
 export function keyForReading(source: KeySource, salt?: Buffer): Buffer {
   switch (source) {
     case 'passphrase':
@@ -185,7 +168,6 @@ export function keyForReading(source: KeySource, salt?: Buffer): Buffer {
   }
 }
 
-/** Forget cached keys. For tests. */
 export function clearKeyCache(): void {
   cache.clear();
   writeSalt = undefined;

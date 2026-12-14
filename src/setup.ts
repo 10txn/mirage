@@ -9,20 +9,19 @@ import { ensurePrivateDir, mirageHome } from './files.js';
 import { installDir, MODEL_PIN, modelFilesDir, modelStatus, type Manifest, type ModelPin, type ModelStatus } from './model.js';
 
 export let STALL_MS = 60_000;
-/** For tests. */
+
 export function setStallMs(ms: number): void {
   STALL_MS = ms;
 }
 
-/** model-runtime/ ships with mirage: the package.json and lockfile setup installs from. */
 const RUNTIME_SOURCE = fileURLToPath(new URL('../model-runtime/', import.meta.url));
 
 export interface SetupOptions {
   home?: string;
   pin?: ModelPin;
-  /** Folder holding package.json and package-lock.json for the runtime. */
+
   runtimeSource?: string;
-  /** Installs the runtime into a folder. Default: `npm ci --ignore-scripts --omit=dev`. */
+
   installRuntime?: (dir: string) => Promise<void>;
   fetch?: typeof fetch;
   log?: (line: string) => void;
@@ -30,7 +29,6 @@ export interface SetupOptions {
 
 export type SetupResult = { state: 'installed'; bytes: number } | { state: 'already'; revision: string };
 
-/** Is the process that owns model.tmp-<pid> or model.old-<pid> still running? */
 function ownerAlive(entry: string): boolean {
   const pid = Number(entry.slice(entry.lastIndexOf('-') + 1));
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
@@ -42,7 +40,6 @@ function ownerAlive(entry: string): boolean {
   }
 }
 
-/** Delete leftovers from an interrupted setup, and put back an install that was mid-swap. */
 export function recoverStale(home = mirageHome()): void {
   if (!existsSync(home)) return;
   const dir = installDir(home);
@@ -58,7 +55,6 @@ export function setupStatus(home = mirageHome(), pin: ModelPin = MODEL_PIN): Mod
   return modelStatus(installDir(home), pin);
 }
 
-/** Remove the model and runtime. Vaults, the key and config are left alone. */
 export function removeModel(home = mirageHome()): boolean {
   if (!existsSync(home)) return false;
   let removed = false;
@@ -91,7 +87,6 @@ function npmCi(dir: string): Promise<void> {
   });
 }
 
-/** Delete runtime files this machine can't use: other platforms' binaries, and the browser build. */
 export function pruneRuntime(runtimeDir: string, platform: string = process.platform, arch: string = process.arch): void {
   const nm = join(runtimeDir, 'node_modules');
   rmSync(join(nm, 'onnxruntime-web'), { recursive: true, force: true });
@@ -118,7 +113,7 @@ async function download(
   doFetch: typeof fetch,
 ): Promise<void> {
   mkdirSync(dirname(file), { recursive: true });
-  // Give up if no data arrives for STALL_MS, rather than hanging forever.
+
   const abort = new AbortController();
   let timer = setTimeout(() => abort.abort(), STALL_MS);
   const poke = () => {
@@ -163,7 +158,6 @@ export function installedBytes(home = mirageHome()): number {
   return existsSync(dir) ? dirBytes(dir) : 0;
 }
 
-/** Install the runtime and model into <home>/model, atomically. A no-op when already installed. */
 export async function installModel(opts: SetupOptions = {}): Promise<SetupResult> {
   const home = opts.home ?? mirageHome();
   const pin = opts.pin ?? MODEL_PIN;
@@ -212,7 +206,6 @@ export async function installModel(opts: SetupOptions = {}): Promise<SetupResult
     const check = modelStatus(tmp, pin);
     if (check.state !== 'installed') throw new Error(`the new install failed its check: ${check.state === 'broken' ? check.reason : 'missing'}`);
 
-    // Swap: old install aside, new one in, old one deleted. Put the old one back on failure.
     if (existsSync(dir)) renameSync(dir, old);
     try {
       renameSync(tmp, dir);

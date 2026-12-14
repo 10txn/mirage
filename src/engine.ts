@@ -7,28 +7,17 @@ import type { Detection, EntityType, MirageConfig, ModelUse, Replacement, Replac
 import { CASE_SENSITIVE_TYPES, Vault } from './vault.js';
 
 export interface MirageOptions {
-  /** A Vault instance, or the name of a vault to load from disk. Default: a fresh in-memory vault. */
+
   vault?: Vault | string;
-  /** Detection settings. Default: no custom terms, nothing allowed, nothing disabled. */
+
   config?: Partial<MirageConfig>;
-  /**
-   * Use the name model in the async methods when it's installed (`mirage setup`).
-   * Overrides `config.model`. Default: `config.model`, else true.
-   */
+
   model?: boolean;
-  /** The model to run instead of the installed one (for tests). */
+
   modelRunner?: ModelRunner;
-  /**
-   * The text is the user's own data (e.g. a file read from disk), never mirage's output. A value
-   * that equals an existing fake is then still real and gets its own fake, instead of being left
-   * alone as "already redacted". Default false (chat text may contain fakes pasted back).
-   */
+
   sourceIsOriginal?: boolean;
-  /**
-   * The text came from an AI that was shown mirage's fakes. Every known fake is then left as it is,
-   * even when the same value is also the original of another entry (a real "Alice" read from a file
-   * after Bob became Alice). Default false.
-   */
+
   keepFakes?: boolean;
 }
 
@@ -50,10 +39,6 @@ const BOUNDARY_START = '(?<![\\p{L}\\p{N}_])';
 const BOUNDARY_END = '(?![\\p{L}\\p{N}_])';
 const NLP_TYPES: EntityType[] = ['PERSON', 'PLACE', 'ORG'];
 
-/**
- * Replace every rule's `from` with its `to` in one pass. Matches never chain:
- * the output of one replacement is never scanned again.
- */
 export function replaceAllOnce(text: string, rules: Rule[]): { text: string; hits: Array<{ rule: Rule; index: number; length: number }> } {
   const expanded: Rule[] = [];
   for (const r of rules) {
@@ -94,7 +79,7 @@ export function replaceAllOnce(text: string, rules: Rule[]): { text: string; hit
   let out = '';
   let cursor = 0;
   for (const h of hits) {
-    if (h.index < cursor) continue; // overlaps an earlier, longer match
+    if (h.index < cursor) continue;
     out += text.slice(cursor, h.index) + h.rule.to;
     cursor = h.index + h.length;
     kept.push(h);
@@ -103,7 +88,6 @@ export function replaceAllOnce(text: string, rules: Rule[]): { text: string; hit
   return { text: out, hits: kept };
 }
 
-/** Every whole-word occurrence the replacement will touch: same case rules as replaceAllOnce. */
 function occurrences(text: string, d: Detection): Array<[number, number]> {
   const sensitive = d.source !== 'custom' && isCaseSensitive(d.type);
   const forms = sensitive ? [...new Set([d.value, d.value.toUpperCase()])] : [d.value];
@@ -115,10 +99,6 @@ function occurrences(text: string, d: Detection): Array<[number, number]> {
   return out;
 }
 
-/**
- * Drop a detection whose every occurrence sits inside a longer detection, when the model found
- * either of them ("Harborough" inside "Market Harborough"). Never applies to rules-only results.
- */
 function dropContained(text: string, detections: Detection[]): Detection[] {
   const occ = new Map(detections.map((d) => [d, occurrences(text, d)]));
   return detections.filter((d) => {
@@ -137,7 +117,7 @@ export class Mirage {
   readonly vault: Vault;
   readonly config: MirageConfig;
   private currentText = '';
-  /** People detected in the text being redacted, for building their email addresses. */
+
   private currentPeople: string[] = [];
   private readonly fakes: FakeFactory;
   private readonly useModel: boolean;
@@ -163,24 +143,20 @@ export class Mirage {
     return new Set(this.config.allow.map((a) => a.toLowerCase()));
   }
 
-  /** Find sensitive values in the text. Changes nothing. Rules only: see detectAsync for the model. */
   detect(text: string): Detection[] {
     return this.detectWith(text, []);
   }
 
-  /** Like detect, plus the name model when it's installed and turned on. */
   async detectAsync(text: string): Promise<{ detections: Detection[]; model: ModelUse }> {
     const { spans, model } = await this.runModel(text);
     return { detections: this.detectWith(text, spans), model };
   }
 
-  /** Like scan, plus the name model when it's installed and turned on. */
   async scanAsync(text: string): Promise<{ detections: Detection[]; spans: Span[]; model: ModelUse }> {
     const { detections, model } = await this.detectAsync(text);
     return { ...this.scanWith(text, detections), model };
   }
 
-  /** Like redact, plus the name model when it's installed and turned on. */
   async redactAsync(text: string): Promise<ReplaceResult & { model: ModelUse }> {
     const { detections, model } = await this.detectAsync(text);
     return { ...this.redactWith(text, detections), model };
@@ -221,8 +197,7 @@ export class Mirage {
     for (const m of patterns) raw.push({ type: m.type, value: m.value, source: 'pattern' });
 
     if (NLP_TYPES.some((t) => !disabled.has(t))) {
-      // A name or place that only ever appears inside a street address ("Mill" in "Mill Lane")
-      // is part of the street, not an entity of its own.
+
       const addresses = patterns.filter((m) => m.type === 'ADDRESS').map((m) => [m.index, m.index + m.value.length]);
       const outsideAddress = (value: string) => {
         const re = new RegExp(`${BOUNDARY_START}${escapeRe(value)}${BOUNDARY_END}`, 'gu');
@@ -237,7 +212,7 @@ export class Mirage {
         if (addresses.length > 0 && !outsideAddress(m.value)) continue;
         raw.push({ type: m.type, value: m.value, source: 'nlp' });
       }
-      // The model comes last, so rules keep their type for anything both find.
+
       for (const sp of modelSpans) {
         const value = text.slice(sp.start, sp.end);
         if (disabled.has(sp.type)) continue;
@@ -253,7 +228,7 @@ export class Mirage {
       if (seen.has(key)) continue;
       if (allow.has(key)) continue;
       if (d.source !== 'custom' && DEFAULT_ALLOW.has(key)) continue;
-      // Already a fake from this vault (text redacted twice): leave it alone.
+
       if (!this.sourceIsOriginal && this.vault.entries.some((e) => e.fake.toLowerCase() === key)) continue;
       seen.add(key);
       out.push(d);
@@ -261,7 +236,6 @@ export class Mirage {
     return out.some((d) => d.source === 'model') ? dropContained(text, out) : out;
   }
 
-  /** Locate every detection in the text, for highlighting. Rules only: see scanAsync for the model. */
   scan(text: string): { detections: Detection[]; spans: Span[] } {
     return this.scanWith(text, this.detect(text));
   }
@@ -287,7 +261,6 @@ export class Mirage {
     return { detections, spans };
   }
 
-  /** Swap real details for fakes, remembering the mapping in the vault. Rules only: see redactAsync for the model. */
   redact(text: string): ReplaceResult {
     return this.redactWith(text, this.detect(text));
   }
@@ -295,8 +268,7 @@ export class Mirage {
   private redactWith(text: string, found: Detection[]): ReplaceResult {
     this.currentText = text;
     try {
-      // Register normal casing before ALL-CAPS forms, so "OLIVER" reuses Oliver's fake,
-      // and emails last, so "priya.patel@…" can be built from Priya Patel's fake name.
+
       const rank = (d: Detection) => (d.type === 'EMAIL' ? 2 : 0) + Number(isAllCaps(d.value));
       const detections = [...found].sort((a, b) => rank(a) - rank(b));
       this.currentPeople = detections.filter((d) => d.type === 'PERSON').map((d) => d.value);
@@ -309,7 +281,7 @@ export class Mirage {
     const rules: Rule[] = this.vault.entries
       .filter((e) => e.direction === 'both' && !fakes?.has(e.original.toLowerCase()))
       .map((e) => ({ from: e.original, to: e.fake, entry: e, caseSensitive: e.caseSensitive }));
-    // A restore-only name ("Brown") is still a name straight after a title ("Mr Brown").
+
     for (const e of this.vault.entries) {
       if (e.type !== 'PERSON' || e.direction !== 'restore') continue;
       for (const title of TITLES) {
@@ -323,10 +295,6 @@ export class Mirage {
     return this.toResult(r);
   }
 
-  /**
-   * Like redactAsync, plus where each replacement sits in both texts: `[inStart, inEnd, outStart, outEnd]`.
-   * Lets callers map a position in the redacted text back to the original.
-   */
   async redactMappedAsync(text: string): Promise<ReplaceResult & { model: ModelUse; map: Array<[number, number, number, number]> }> {
     const { detections, model } = await this.detectAsync(text);
     this.lastHits = [];
@@ -336,7 +304,7 @@ export class Mirage {
     let cursor = 0;
     let shift = 0;
     for (const h of kept) {
-      if (h.index < cursor) continue; // dropped as an overlap
+      if (h.index < cursor) continue;
       const outStart = h.index + shift;
       map.push([h.index, h.index + h.length, outStart, outStart + h.rule.to.length]);
       shift += h.rule.to.length - h.length;
@@ -345,7 +313,6 @@ export class Mirage {
     return { ...result, model, map };
   }
 
-  /** Swap fakes back to the real details. */
   restore(text: string): ReplaceResult {
     const rules = this.vault.entries.map((e) => ({ from: e.fake, to: e.original, entry: e, caseSensitive: e.caseSensitive }));
     return this.toResult(replaceAllOnce(text, rules));
@@ -365,14 +332,13 @@ export class Mirage {
     return { text: r.text, replacements };
   }
 
-  /** An existing case-sensitive entry this ALL-CAPS value is just the shouty form of. */
   private capsTwin(value: string): VaultEntry | undefined {
     if (!isAllCaps(value)) return undefined;
     return this.vault.entries.find((e) => e.caseSensitive && e.original !== value && e.original.toUpperCase() === value);
   }
 
   private register(d: Detection): void {
-    // The ALL-CAPS variant of an existing rule already covers it.
+
     if (d.source !== 'custom' && this.capsTwin(d.value)?.direction === 'both') return;
     if (d.type === 'PERSON' && d.source !== 'custom') {
       this.registerPerson(d.value);
@@ -389,21 +355,17 @@ export class Mirage {
     this.vault.add({ type: d.type, original: d.value, fake, caseSensitive });
   }
 
-  /**
-   * If an email's local part is made from a known person's name ("priya.patel", "ppatel",
-   * "patel_p"), the same shape built from their fake name ("verity.uttley", "vuttley").
-   */
   private fakeEmailLocal(email: string): string | undefined {
     const local = email.slice(0, email.lastIndexOf('@')).toLowerCase().replace(/\d+$/, '');
     const fakeWord = (word: string) =>
       isInitial(word)
-        ? word.replace(/\./g, '') // initials stay as they are in the redacted name
+        ? word.replace(/\./g, '')
         : this.vault.entries.find((e) => e.type === 'PERSON' && e.original.toLowerCase() === word.toLowerCase())?.fake;
 
     const people = new Set<string>(this.currentPeople);
     for (const e of this.vault.entries) if (e.type === 'PERSON') people.add(e.original);
     for (const person of people) {
-      // First and last word only: "Mary Jane Smith" → mary.smith.
+
       const words = person.split(/\s+/).filter(Boolean);
       const real = words.length > 1 ? [words[0], words[words.length - 1]] : words;
       const fake = real.map(fakeWord);
@@ -426,20 +388,15 @@ export class Mirage {
       }
     }
 
-    // A name from an earlier message: every piece between separators is a known name word.
     const pieces = local.split(/([._-])/);
     if (pieces.length < 3) return undefined;
     const mapped = pieces.map((p, i) => (i % 2 === 1 ? p : !isInitial(p) ? fakeWord(p)?.toLowerCase() : undefined));
     return mapped.every((p) => p !== undefined) ? mapped.join('') : undefined;
   }
 
-  /**
-   * Addresses are mapped street first, so "14 Orchard Close", "Flat 3, 14 Orchard Close"
-   * and a later "Orchard Close" on its own all use the same fake street.
-   */
   private registerAddress(full: string): void {
     const { flat, number, street } = splitAddress(full);
-    // Street, then house on the street, then flat in the house: each fake builds on the one before.
+
     let original = street;
     let entry =
       this.vault.findOriginal(street) ??
@@ -454,10 +411,6 @@ export class Mirage {
     }
   }
 
-  /**
-   * People are mapped word by word so "John Smith", "John", "Mr Smith" and
-   * "John's" all stay consistent.
-   */
   private registerPerson(full: string): void {
     const words = full.split(/\s+/).filter(Boolean);
     if (words.length === 1) {
@@ -465,7 +418,7 @@ export class Mirage {
       if (existing) return;
       const anyEntry = this.vault.findAnyOriginal(full);
       if (anyEntry) {
-        // Upgrade a restore-only mapping: the name now appears on its own.
+
         anyEntry.direction = 'both';
         return;
       }
@@ -476,7 +429,7 @@ export class Mirage {
     const fakeWords: string[] = [];
     let needsFullEntry = false;
     words.forEach((word, i) => {
-      // Initials ("J.", "F") stay as they are.
+
       if (word.replace(/\./g, '').length < 2) {
         fakeWords.push(word);
         needsFullEntry = true;
@@ -507,7 +460,6 @@ export class Mirage {
   }
 }
 
-/** Drop a sentence-opening verb from a street with no house number: "Visited Mill Lane" → "Mill Lane". */
 function trimStreetLead(m: PatternMatch): PatternMatch {
   if (m.type !== 'ADDRESS' || splitAddress(m.value).number) return m;
   const words = m.value.split(/[ \t]+/);
@@ -522,6 +474,7 @@ function isInitial(word: string): boolean {
 
 function isAllCaps(value: string): boolean {
   return /\p{Lu}/u.test(value) && value === value.toUpperCase();
+
 }
 
 function isCaseSensitive(type: EntityType): boolean {

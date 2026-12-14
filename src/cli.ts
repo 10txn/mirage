@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Entry point. Agent hooks run on every tool call, so "mirage hook <agent>" skips loading the
-// rest of the CLI (the detection engine is slow to load) and answers straight away.
+
 if (process.argv[2] === 'hook') {
   const { runHook, AGENTS } = await import('./protect.js');
   const agent = process.argv[3] ?? '';

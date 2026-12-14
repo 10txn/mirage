@@ -26,13 +26,11 @@ export function vaultPath(name: string): string {
   return join(vaultDir(), `${validateVaultName(name)}.json`);
 }
 
-/** Version 1: plain JSON, from before vaults were encrypted. Migrated on load. */
 interface PlainVaultFile {
   version?: 1;
   entries?: VaultEntry[];
 }
 
-/** Version 2: the entries encrypted with AES-256-GCM. */
 interface EncryptedVaultFile {
   version: 2;
   cipher: 'aes-256-gcm';
@@ -45,7 +43,6 @@ interface EncryptedVaultFile {
 
 const CIPHER = 'aes-256-gcm';
 
-/** Binds the header to the ciphertext, so changing the key source or salt fails authentication. */
 function additionalData(key: KeySource, salt?: string): Buffer {
   return Buffer.from(`mirage-vault:2:${key}:${salt ?? ''}`, 'utf8');
 }
@@ -86,7 +83,6 @@ function decrypt(file: EncryptedVaultFile, name: string): VaultEntry[] {
   }
 }
 
-/** Maps real values to fakes for one conversation. */
 export class Vault {
   entries: VaultEntry[] = [];
 
@@ -106,7 +102,7 @@ export class Vault {
     if (data.version === 2) {
       vault.entries = decrypt(data, name);
     } else if (data.version === undefined || data.version === 1) {
-      // A plain vault from an older mirage: encrypt it now.
+
       vault.entries = Array.isArray(data.entries) ? data.entries : [];
       vault.save();
     } else {
@@ -129,7 +125,6 @@ export class Vault {
       .sort();
   }
 
-  /** Forget every mapping and delete the file on disk. */
   clear(): void {
     this.entries = [];
     rmSync(this.path, { force: true });
@@ -151,17 +146,14 @@ export class Vault {
     return entry.caseSensitive ? entry.original === original : entry.original.toLowerCase() === original.toLowerCase();
   }
 
-  /** Both-direction entry for this original, if any. */
   findOriginal(original: string): VaultEntry | undefined {
     return this.entries.find((e) => e.direction === 'both' && Vault.same(e, original));
   }
 
-  /** Any entry for this original, including restore-only ones. */
   findAnyOriginal(original: string): VaultEntry | undefined {
     return this.findOriginal(original) ?? this.entries.find((e) => Vault.same(e, original));
   }
 
-  /** True if the value is already used as a fake or an original (case-insensitive). */
   isUsed(value: string): boolean {
     const v = value.toLowerCase();
     return this.entries.some((e) => e.fake.toLowerCase() === v || e.original.toLowerCase() === v);

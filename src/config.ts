@@ -70,7 +70,7 @@ export function mergeConfigs(...configs: Partial<MirageConfig>[]): MirageConfig 
     out.customTerms.push(...(c.customTerms ?? []));
     out.allow.push(...(c.allow ?? []));
     out.disable.push(...(c.disable ?? []));
-    // Regions narrow detection, so a later config (./.mirage.json) replaces an earlier one.
+
     if (c.regions) out.regions = [...c.regions];
     if (c.model !== undefined) out.model = c.model;
     if (c.protect) out.protect = [...c.protect];
@@ -81,7 +81,6 @@ export function mergeConfigs(...configs: Partial<MirageConfig>[]): MirageConfig 
   return out;
 }
 
-/** Global config ($MIRAGE_HOME/config.json) merged with ./.mirage.json. */
 export function loadConfig(cwd = process.cwd()): MirageConfig {
   return mergeConfigs(readJson(globalConfigPath(), 'global'), readJson(localConfigPath(cwd)));
 }
@@ -90,10 +89,6 @@ export function loadGlobalConfig(): MirageConfig {
   return readJson(globalConfigPath(), 'global');
 }
 
-/**
- * Change keys in a project's .mirage.json without touching the others. The file is
- * read as plain JSON, so keys mirage doesn't know survive. Returns the new raw object.
- */
 export function updateLocalConfigRaw(root: string, fn: (raw: Record<string, unknown>) => void): Record<string, unknown> {
   const file = localConfigPath(root);
   let raw: Record<string, unknown> = {};
@@ -113,14 +108,12 @@ export function updateLocalConfigRaw(root: string, fn: (raw: Record<string, unkn
   return raw;
 }
 
-/** The indentation a JSON file uses (spaces or a tab), defaulting to 2 spaces. */
 export function detectIndent(text: string): string | number {
   const m = /^[ \t]+(?=")/m.exec(text);
   if (!m) return 2;
   return m[0].startsWith('\t') ? '\t' : m[0].length;
 }
 
-/** Read, modify and write the global config file (0600). */
 export function updateGlobalConfig(fn: (cfg: MirageConfig) => void): MirageConfig {
   const cfg = loadGlobalConfig();
   fn(cfg);

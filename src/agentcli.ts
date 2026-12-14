@@ -34,7 +34,6 @@ export function parseAgents(names: string[]): AgentName[] {
   return [...new Set(out)];
 }
 
-/** Show the plan and ask. Without a terminal, only --yes applies it. Returns whether to go ahead. */
 async function consent(summary: string, extra: string[], opts: ConsentOptions): Promise<boolean> {
   if (!summary && extra.length === 0) {
     err(pc.dim('Nothing to change.'));
@@ -158,7 +157,6 @@ export function protectRemove(globs: string[]): void {
   else err(pc.green(`No longer protected: ${globs.join(', ')}`));
 }
 
-/** Run an installed hook with the self-test payload. */
 function selfTest(agent: AgentName, file: string, command?: string): 'ok' | string {
   const payload = JSON.stringify({ mirage_selftest: true, cwd: process.cwd() });
   let r: ReturnType<typeof spawnSync>;
@@ -179,7 +177,7 @@ function installedHookCommand(file: string): string | undefined {
     const json = JSON.parse(readFileSync(file, 'utf8')) as { hooks?: { PreToolUse?: { hooks?: { command?: string }[] }[] } };
     for (const g of json.hooks?.PreToolUse ?? []) for (const h of g.hooks ?? []) if (h.command && /\bhook (claude|codex)\b/.test(h.command)) return h.command;
   } catch {
-    // Missing or not JSON.
+
   }
   return undefined;
 }
@@ -215,7 +213,6 @@ export function protectStatus(): void {
   }
 }
 
-/** Every agent file mirage has changed, for `mirage agent status --files`. */
 export function ledgerFiles(): string[] {
   const root = projectRoot();
   return [...loadLedger(ledgerKey(root)).files, ...loadLedger('global').files].map((f) => f.file);

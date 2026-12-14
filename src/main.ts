@@ -76,7 +76,6 @@ async function clipWrite(text: string): Promise<void> {
   }
 }
 
-/** Single-line display of a value; real secrets are cut short so they never hit the terminal. */
 function display(type: EntityType, value: string, real = true): string {
   const flat = value.replace(/\s*\n\s*/g, ' ');
   if (type === 'SECRET' && real) return flat.length > 6 ? flat.slice(0, 6) + '…' : flat;
@@ -112,8 +111,7 @@ function printSummary(replacements: Replacement[], direction: 'redact' | 'restor
     err(pc.bold(`${pad('TYPE', w[0])}  ${pad(direction === 'redact' ? 'ORIGINAL' : 'FAKE', w[1])}    ${direction === 'redact' ? 'FAKE' : 'ORIGINAL'}`));
     for (const [type, from, to, count] of rows) {
       const colour = TYPE_COLOURS[type as EntityType];
-      // Pad the last column only when a count follows it: pc.dim('') still emits escape codes,
-      // so trailing padding can't be trimmed off afterwards.
+
       const tail = count ? `${pad(to, w[2])} ${pc.dim(count)}` : to;
       err(`${colour(pad(type, w[0]))}  ${pad(from, w[1])}  ${pc.dim('→')} ${tail}`);
     }
@@ -126,12 +124,11 @@ function vaultName(cmd: Command): string {
 }
 
 function engine(cmd: Command): Mirage {
-  // --no-model sets model to false; otherwise leave it to the config (default on).
+
   const { model } = cmd.optsWithGlobals() as { model?: boolean };
   return new Mirage({ vault: Vault.load(vaultName(cmd)), config: loadConfig(), model: model === false ? false : undefined });
 }
 
-/** One stderr line when the model is installed but didn't run. */
 function warnModel(model: ModelUse): void {
   if (model.error) err(pc.yellow(`mirage: name model not used (${model.error}). Run "mirage setup" to repair it, or use --no-model.`));
 }

@@ -6,14 +6,12 @@ import { detectIndent } from './config.js';
 import { ensurePrivateDir, mirageHome, tempName, writePrivateFile } from './files.js';
 import { projectHash } from './project.js';
 
-/** One edit mirage makes to an agent's file. */
 export type Op =
   | { kind: 'json-set'; path: string[]; value: unknown }
   | { kind: 'json-append'; path: string[]; value: unknown }
   | { kind: 'toml-block'; text: string }
   | { kind: 'file'; content: string };
 
-/** A planned change: `owner` (e.g. "agent:claude" or "protect:pi") wants these ops in `file`. */
 export interface Change {
   file: string;
   owner: string;
@@ -22,15 +20,15 @@ export interface Change {
 
 interface FileRecord {
   file: string;
-  /** mirage created the file (removal deletes it). */
+
   created: boolean;
-  /** Private copy of the file as it was before mirage first touched it. */
+
   backup?: string;
-  /** Folders mirage created for this file, deepest first. */
+
   createdDirs: string[];
-  /** sha256 of the bytes mirage last wrote. */
+
   writtenSha: string;
-  /** False once mirage has had to build on top of someone else's edits: no exact rollback then. */
+
   exact: boolean;
   owners: Record<string, Op[]>;
 }
@@ -42,9 +40,9 @@ interface Ledger {
 
 export interface Step {
   file: string;
-  /** Current content, undefined when the file doesn't exist. */
+
   before?: string;
-  /** New content, undefined to delete the file. */
+
   after?: string;
   note?: string;
 }
@@ -52,7 +50,7 @@ export interface Step {
 export interface Plan {
   key: string;
   steps: Step[];
-  /** Files that can't be changed safely; nothing is applied while this is non-empty. */
+
   problems: string[];
   next: Ledger;
 }
@@ -63,7 +61,6 @@ export function ledgerDir(): string {
   return join(mirageHome(), 'agents');
 }
 
-/** Ledger key for a project root, or "global" for user-level agent files. */
 export function ledgerKey(root: string | 'global'): string {
   return root === 'global' ? 'global' : projectHash(root);
 }
@@ -84,12 +81,10 @@ function saveLedger(key: string, ledger: Ledger): void {
   else writePrivateFile(ledgerPath(key), JSON.stringify(ledger, null, 2) + '\n');
 }
 
-/** Every owner with something installed under this key. */
 export function owners(key: string): string[] {
   return [...new Set(loadLedger(key).files.flatMap((f) => Object.keys(f.owners)))].sort();
 }
 
-/** Is read blocking installed for any agent in this project? */
 export function protectionOn(root: string): boolean {
   return [...owners(ledgerKey(root)), ...owners('global')].some((o) => o.startsWith('protect:'));
 }
@@ -133,7 +128,6 @@ function applyJson(obj: Record<string, unknown>, op: Op): void {
   }
 }
 
-/** Undo one JSON op on a file someone may have edited. Leaves anything that no longer matches alone. */
 function unapplyJson(obj: Record<string, unknown>, op: Op): void {
   if (op.kind !== 'json-set' && op.kind !== 'json-append') return;
   const parent = getAt(obj, op.path.slice(0, -1), false);
@@ -147,7 +141,7 @@ function unapplyJson(obj: Record<string, unknown>, op: Op): void {
     if (i >= 0) arr.splice(i, 1);
     if (arr.length === 0) delete parent[key];
   }
-  // Drop containers this left empty, innermost first.
+
   for (let n = op.path.length - 1; n > 0; n--) {
     const p = getAt(obj, op.path.slice(0, n - 1), false);
     const k = op.path[n - 1];
@@ -174,14 +168,14 @@ function tomlWithout(text: string, owner: string): string {
   let end = endMark + END(owner).length;
   if (text[end] === '\n') end++;
   let start = begin;
-  // Take back the blank line mirage put in front of the block.
+
   if (start >= 2 && text[start - 1] === '\n' && text[start - 2] === '\n') start--;
   return text.slice(0, start) + text.slice(end);
 }
 
 function tomlWith(text: string, owner: string, ops: Op[]): string {
   const body = ops.filter((o): o is Extract<Op, { kind: 'toml-block' }> => o.kind === 'toml-block').map((o) => o.text.trimEnd()).join('\n');
-  // Replace any block this owner already has (say the ledger was lost), never add a second one.
+
   let base = text;
   for (let prev = ''; prev !== base; ) {
     prev = base;
@@ -191,7 +185,6 @@ function tomlWith(text: string, owner: string, ops: Op[]): string {
   return `${base}${base ? '\n' : ''}${BEGIN(owner)}\n${body}\n${END(owner)}\n`;
 }
 
-/** Build a file's content from a base and every owner's ops. */
 function render(file: string, base: string | undefined, owners: Record<string, Op[]>): string | undefined {
   const all = Object.values(owners).flat();
   if (all.length === 0) return base;
@@ -212,7 +205,6 @@ function render(file: string, base: string | undefined, owners: Record<string, O
   return stringifyLike(obj, base);
 }
 
-/** Remove one owner's ops from the current text of a file someone may have edited. */
 function strip(file: string, current: string, ops: Op[], owner: string): string {
   const kind = fileKind(file, ops);
   if (kind === 'toml') return tomlWithout(current, owner);
@@ -226,7 +218,6 @@ function backupDir(): string {
   return join(ledgerDir(), 'backups');
 }
 
-/** Plan adding changes. Re-adding an owner replaces its earlier ops in that file. */
 export function planAdd(key: string, changes: Change[]): Plan {
   const next: Ledger = structuredClone(loadLedger(key));
   const steps: Step[] = [];
@@ -250,7 +241,7 @@ export function planAdd(key: string, changes: Change[]): Plan {
       if (Object.keys(rec.owners).length === 0) base = current;
       else if (unchanged && rec.exact) base = rec.created ? undefined : readMaybe(rec.backup!);
       else {
-        // Someone edited the file since mirage wrote it: build on their version.
+
         base = current;
         for (const [o, ops] of Object.entries(rec.owners)) if (base !== undefined) base = strip(file, base, ops, o);
         rec.exact = false;
@@ -267,7 +258,6 @@ export function planAdd(key: string, changes: Change[]): Plan {
   return { key, steps, problems, next };
 }
 
-/** Plan removing everything owned by owners matching `match`. */
 export function planRemove(key: string, match: (owner: string) => boolean): Plan {
   const next: Ledger = structuredClone(loadLedger(key));
   const steps: Step[] = [];
@@ -310,7 +300,6 @@ export function planRemove(key: string, match: (owner: string) => boolean): Plan
   return { key, steps, problems, next };
 }
 
-/** Plain line diff for showing a plan. */
 export function lineDiff(before: string | undefined, after: string | undefined): string {
   const a = before === undefined ? [] : before.replace(/\n$/, '').split('\n');
   const b = after === undefined ? [] : after.replace(/\n$/, '').split('\n');
@@ -328,7 +317,7 @@ export function lineDiff(before: string | undefined, after: string | undefined):
     } else if (j < b.length && (i >= a.length || lcs[i][j + 1] >= lcs[i + 1][j])) out.push(`+ ${b[j++]}`);
     else out.push(`- ${a[i++]}`);
   }
-  // Keep 2 lines of context around changes.
+
   const keep = out.map((l, k) => out.slice(Math.max(0, k - 2), k + 3).some((x) => !x.startsWith('  ')));
   const shown: string[] = [];
   let skipped = false;
@@ -344,7 +333,6 @@ export function lineDiff(before: string | undefined, after: string | undefined):
   return shown.join('\n');
 }
 
-/** A path as people read it: relative to the working folder when inside it, else with ~ for home. */
 export function displayPath(file: string, cwd = process.cwd()): string {
   const rel = relative(cwd, file);
   if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return rel;
@@ -365,11 +353,10 @@ export function describePlan(plan: Plan): string {
   return parts.join('\n');
 }
 
-/** Write the planned files and the ledger. */
 export function applyPlan(plan: Plan): void {
   if (plan.problems.length) throw new Error(plan.problems.join('\n'));
   ensurePrivateDir(backupDir());
-  // Keep the original of every file mirage starts changing, before anything is written.
+
   for (const rec of plan.next.files) {
     if (rec.created || rec.backup) continue;
     const step = plan.steps.find((s) => s.file === rec.file);
@@ -392,13 +379,13 @@ export function applyPlan(plan: Plan): void {
     }
     mkdirSync(dirname(s.file), { recursive: true });
     const tmp = tempName(s.file);
-    // Keep the file's permissions: agent configs can hold tokens and be private (0600).
+
     const mode = existsSync(s.file) ? statSync(s.file).mode & 0o7777 : undefined;
     writeFileSync(tmp, s.after, { mode: mode ?? 0o644, flag: 'wx' });
     if (mode !== undefined) chmodSync(tmp, mode);
     renameSync(tmp, s.file);
   }
-  // Clean up after files that are gone for good: their backups and the folders mirage made.
+
   const old = loadLedger(plan.key);
   for (const rec of old.files) {
     if (plan.next.files.some((f) => f.file === rec.file)) continue;
@@ -407,7 +394,7 @@ export function applyPlan(plan: Plan): void {
       try {
         if (readdirSync(d).length === 0) rmdirSync(d);
       } catch {
-        // Already gone or not empty.
+
       }
     }
   }
