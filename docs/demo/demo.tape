@@ -17,9 +17,12 @@ Set TypingSpeed 40ms
 Hide
 Type "cd docs/demo && export PS1='$ ' && alias mirage='mirage -v demo'"
 Enter
-Type "mirage vault clear 2>/dev/null && mirage redact -q reply-real.txt > reply.txt && clear"
+Type "mirage vault clear 2>/dev/null && mirage redact -q reply-real.txt > reply.txt"
 Enter
-Sleep 500ms
+Sleep 4s
+Type "clear"
+Enter
+Sleep 1s
 Show
 
 Type "cat email.txt"
