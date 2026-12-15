@@ -284,6 +284,10 @@ mirage **reduces** what you share. It does **not guarantee** that nothing person
 - **Always skim the output**, or run `mirage scan` first, and `mirage add` anything it misses.
 - The vault (`~/.mirage/vaults/`) stores your real values encrypted, but anything running as you can ask the keychain for the key. It protects vaults that are copied, backed up or synced, not against malware on your machine.
 
+## How it was built
+
+Mirage's code was written with a mix of human written code, Qwen flash next and Claude helped with mostly documentation and a few fixes. I set the direction, planned everything out and most importantly reviewed the code whenever I used ai and fixed the bugs myself where it went wrong. 
+
 ## Roadmap
 
 - [x] On-device ML model for better name detection
