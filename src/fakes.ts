@@ -1,18 +1,30 @@
 import { randomInt } from 'node:crypto';
 import { fakeNationalId, fakeSsn, fakeUsPhone, fakeZip } from './ids.js';
 import { INSTITUTIONS } from './nlp.js';
+import type { Gender } from './gender.js';
 import type { EntityType } from './types.js';
 
-export const FIRST_NAMES = [
-  'Orla', 'Silas', 'Juno', 'Arlo', 'Wren', 'Ottilie', 'Caspian', 'Isolde', 'Fenwick', 'Marisol',
-  'Leopold', 'Sorrel', 'Thaddeus', 'Elowen', 'Ansel', 'Bryony', 'Lorcan', 'Saoirse', 'Evander', 'Clemence',
-  'Ludo', 'Peregrine', 'Imogen', 'Ozias', 'Tamsin', 'Barnaby', 'Delphine', 'Ignatius', 'Linnea', 'Cosmo',
-  'Philippa', 'Rafferty', 'Seraphina', 'Alaric', 'Honora', 'Lysander', 'Mabel', 'Florian', 'Romilly', 'Torin',
-  'Aurelia', 'Cormac', 'Esmeralda', 'Gideon', 'Kezia', 'Lazlo', 'Morwenna', 'Niamh', 'Osric', 'Perpetua',
-  'Quillon', 'Rosalind', 'Severin', 'Thomasina', 'Ulric', 'Verity', 'Wolfgang', 'Xanthe', 'Yannick', 'Zelda',
-  'Anouk', 'Benedikt', 'Calla', 'Dashiell', 'Edda', 'Fitzroy', 'Ginevra', 'Hamish', 'Ines', 'Jethro',
-  'Kit', 'Lark', 'Magnus', 'Nell', 'Oberon', 'Pippa', 'Quincy', 'Rufus', 'Sunniva', 'Tobiah',
+export const FEMALE_FIRST_NAMES = [
+  'Orla', 'Juno', 'Ottilie', 'Isolde', 'Marisol', 'Elowen', 'Bryony', 'Saoirse', 'Imogen', 'Tamsin',
+  'Delphine', 'Linnea', 'Philippa', 'Seraphina', 'Honora', 'Mabel', 'Romilly', 'Aurelia', 'Esmeralda', 'Kezia',
+  'Morwenna', 'Niamh', 'Perpetua', 'Rosalind', 'Thomasina', 'Verity', 'Xanthe', 'Zelda', 'Anouk', 'Calla',
+  'Edda', 'Ginevra', 'Ines', 'Nell', 'Pippa', 'Sunniva',
 ];
+
+export const MALE_FIRST_NAMES = [
+  'Silas', 'Arlo', 'Caspian', 'Fenwick', 'Leopold', 'Thaddeus', 'Ansel', 'Lorcan', 'Evander', 'Ludo',
+  'Peregrine', 'Ozias', 'Barnaby', 'Ignatius', 'Cosmo', 'Rafferty', 'Alaric', 'Lysander', 'Florian', 'Torin',
+  'Cormac', 'Gideon', 'Lazlo', 'Osric', 'Severin', 'Ulric', 'Wolfgang', 'Yannick', 'Benedikt', 'Dashiell',
+  'Fitzroy', 'Hamish', 'Jethro', 'Magnus', 'Oberon', 'Rufus', 'Tobiah',
+];
+
+export const NEUTRAL_FIRST_NAMES = [
+  'Wren', 'Sorrel', 'Clemence', 'Quillon', 'Kit', 'Lark', 'Marley', 'Arden', 'Ripley', 'Marlowe',
+  'Auden', 'Linden', 'Hollis', 'Darcy', 'Bellamy', 'Merritt', 'Ellison', 'Oakley', 'Tierney', 'Shiloh',
+  'Remy', 'Lowen', 'Corin', 'Teague', 'Hartley', 'Hadley', 'Blair', 'Ellery', 'Ashby', 'Perrin',
+];
+
+export const FIRST_NAMES = [...FEMALE_FIRST_NAMES, ...MALE_FIRST_NAMES, ...NEUTRAL_FIRST_NAMES];
 
 export const SURNAMES = [
   'Ashdown', 'Thorne', 'Larkin', 'Blackwood', 'Fairweather', 'Penhallow', 'Quarrington', 'Ravensworth', 'Silverdale', 'Tregarthen',
@@ -124,8 +136,10 @@ export class FakeFactory {
     throw new Error('mirage: could not generate a unique sequential fake');
   }
 
-  firstName(): string {
-    return this.unique(() => pick(FIRST_NAMES));
+  firstName(gender?: Gender): string {
+    const pool = gender === 'F' ? FEMALE_FIRST_NAMES : gender === 'M' ? MALE_FIRST_NAMES : NEUTRAL_FIRST_NAMES;
+    const free = pool.filter((n) => !this.isTaken(n));
+    return free.length ? pick(free) : this.unique(() => pick(FIRST_NAMES));
   }
 
   surname(): string {

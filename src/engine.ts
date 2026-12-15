@@ -1,5 +1,6 @@
 import { emptyConfig, mergeConfigs } from './config.js';
 import { FakeFactory } from './fakes.js';
+import { nameGender, titleGender, type Gender } from './gender.js';
 import { COMMON_WORDS, DEFAULT_ALLOW, detectEntities, escapeRe, notPartOfName, TITLES } from './nlp.js';
 import { installedModel, type ModelRunner, type ModelSpan } from './model.js';
 import { detectPatterns, type PatternMatch, splitAddress } from './patterns.js';
@@ -411,6 +412,13 @@ export class Mirage {
     }
   }
 
+  private genderOf(full: string): Gender | undefined {
+    const titled = this.currentText.match(
+      new RegExp(`(?<![\\p{L}])(${TITLES.join('|')})\\.?[ \\t]+${escapeRe(full)}(?![\\p{L}])`, 'iu'),
+    );
+    return (titled && titleGender(titled[1])) || nameGender(full.split(/\s+/)[0]);
+  }
+
   private registerPerson(full: string): void {
     const words = full.split(/\s+/).filter(Boolean);
     if (words.length === 1) {
@@ -422,7 +430,7 @@ export class Mirage {
         anyEntry.direction = 'both';
         return;
       }
-      this.vault.add({ type: 'PERSON', original: full, fake: this.fakes.firstName() });
+      this.vault.add({ type: 'PERSON', original: full, fake: this.fakes.firstName(this.genderOf(full)) });
       return;
     }
 
@@ -447,7 +455,7 @@ export class Mirage {
         if (existing.direction !== 'both') needsFullEntry = true;
         return;
       }
-      const fake = i === 0 ? this.fakes.firstName() : this.fakes.surname();
+      const fake = i === 0 ? this.fakes.firstName(this.genderOf(full)) : this.fakes.surname();
       const weak = !/^\p{Lu}/u.test(word) || COMMON_WORDS.has(word.toLowerCase()) || DEFAULT_ALLOW.has(word.toLowerCase());
       this.vault.add({ type: 'PERSON', original: word, fake, direction: weak ? 'restore' : 'both' });
       if (weak) needsFullEntry = true;

@@ -270,7 +270,7 @@ Handy for wrapping any LLM API call so personal data never leaves your app.
 ## How it works
 
 1. **Detect:** regex + validators for structured data (cards, IBANs, keys…), then an NLP pass ([compromise](https://github.com/spencermountain/compromise)) plus heuristics for names, places and organisations, and the optional on-device model when it's installed.
-2. **Map:** each new value gets a fake of the same type, stored in a local vault. Names are mapped word by word, which keeps first-name-only mentions consistent.
+2. **Map:** each new value gets a fake of the same type, stored in a local vault. Names are mapped word by word, which keeps first-name-only mentions consistent. A first name keeps its gender when a title (Mr, Mrs, Ms) or the name itself makes it clear, and gets a gender-neutral fake otherwise.
 3. **Replace:** every known value is swapped in a single pass with Unicode word boundaries, so replacements never chain and "Will" the name never touches "will" the verb.
 4. **Restore:** the same pass, in reverse.
 

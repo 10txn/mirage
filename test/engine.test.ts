@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mergeConfigs } from '../src/config.js';
 import { Mirage } from '../src/engine.js';
-import { FIRST_NAMES, SURNAMES } from '../src/fakes.js';
+import { FEMALE_FIRST_NAMES, FIRST_NAMES, MALE_FIRST_NAMES, NEUTRAL_FIRST_NAMES, SURNAMES } from '../src/fakes.js';
 import { bsnValid, dniValid, itinValid, nirValid, ppsnValid, ssnValid, steuerIdValid } from '../src/ids.js';
 import { clearKeyCache } from '../src/keystore.js';
 import { luhnValid } from '../src/patterns.js';
@@ -429,6 +429,61 @@ describe('config', () => {
     expect(f.has('priya@bluewater.co.uk')).toBe(false);
     expect(f.get('07911 123456')).toBe('PHONE');
     expect(found('Ask Priya Patel.', { disable: ['PERSON'] }).size).toBe(0);
+  });
+});
+
+describe('gender of fake first names', () => {
+  const pool = (name: string) =>
+    FEMALE_FIRST_NAMES.includes(name) ? 'F' : MALE_FIRST_NAMES.includes(name) ? 'M' : NEUTRAL_FIRST_NAMES.includes(name) ? 'N' : '?';
+  const fakeFirst = (m: Mirage, original: string) => m.vault.findAnyOriginal(original)!.fake;
+
+  it('follows the title', () => {
+    for (let i = 0; i < 30; i++) {
+      const m = fresh();
+      m.redact('Mrs Zorbla Thompson met Mr Quentavo Hughes, Ms Yarvi Cole, Miss Oskel Grant and Sir Pilbe Wyatt.');
+      expect(['Zorbla', 'Yarvi', 'Oskel'].map((n) => pool(fakeFirst(m, n)))).toEqual(['F', 'F', 'F']);
+      expect(['Quentavo', 'Pilbe'].map((n) => pool(fakeFirst(m, n)))).toEqual(['M', 'M']);
+    }
+  });
+
+  it('follows the title on a surname used alone', () => {
+    for (let i = 0; i < 30; i++) {
+      const m = fresh();
+      m.redact('Mrs Okafor called.');
+      expect(pool(fakeFirst(m, 'Okafor'))).toBe('F');
+    }
+  });
+
+  it('follows common first names without a title', () => {
+    for (let i = 0; i < 30; i++) {
+      const m = fresh();
+      m.redact('Sarah Thompson asked James Hughes and Priya Patel about Raj Kumar.');
+      expect(['Sarah', 'James', 'Priya', 'Raj'].map((n) => pool(fakeFirst(m, n)))).toEqual(['F', 'M', 'F', 'M']);
+    }
+  });
+
+  it('uses a neutral name when the gender is unclear', () => {
+    const m = fresh();
+    m.redact('Taylor Hughes and Dr Zorbla Thompson were there.');
+    expect(pool(fakeFirst(m, 'Taylor'))).toBe('N');
+    expect(pool(fakeFirst(m, 'Zorbla'))).toBe('N');
+  });
+
+  it('keeps fakes an existing vault already has', () => {
+    const vault = new Vault('test');
+    vault.add({ type: 'PERSON', original: 'Sarah', fake: 'Barnaby' });
+    const m = new Mirage({ vault });
+    const r = m.redact('Mrs Sarah Thompson called.');
+    expect(r.text).toMatch(/^Mrs Barnaby \p{Lu}\p{Ll}+ called\.$/u);
+    expect(m.restore(r.text).text).toBe('Mrs Sarah Thompson called.');
+  });
+
+  it('falls back to any name when a pool runs out', () => {
+    const women = Array.from({ length: FEMALE_FIRST_NAMES.length + 5 }, (_, i) => `Mrs ${'Zorb' + 'abcdefghijklmnopqrstuvwxyz'[i % 26] + 'abcdefghijklmnopqrstuvwxyz'[Math.floor(i / 26)]}a Thompson`);
+    const m = fresh();
+    const text = women.join(', ') + '.';
+    const r = m.redact(text);
+    expect(m.restore(r.text).text).toBe(text);
   });
 });
 
