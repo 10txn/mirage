@@ -13,6 +13,7 @@
 
 ---
 
+![mirage redacting an email, then restoring the AI's reply](docs/demo.gif)
 
 ## The problem
 
